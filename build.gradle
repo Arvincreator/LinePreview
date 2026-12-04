@@ -1,0 +1,15 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'tw.arvin.preview'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'tw.arvin.preview'
+        minSdk 28
+        targetSdk 35
+    }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src']
+        res.srcDirs = ['res']
+    }
+}

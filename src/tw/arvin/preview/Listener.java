@@ -1,0 +1,65 @@
+package tw.arvin.preview;
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.service.notification.*;
+import java.util.*;
+import org.json.JSONArray;
+
+public class Listener extends NotificationListenerService{
+ static final String CHANNEL="message_preview";
+ static NotificationManager manager(Context c){return c.getSystemService(NotificationManager.class);}
+ static boolean ready(Context c){
+  NotificationManager m=manager(c);
+  NotificationChannel ch=new NotificationChannel(CHANNEL,"逐則訊息預覽",NotificationManager.IMPORTANCE_LOW);
+  ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);m.createNotificationChannel(ch);
+  return m.areNotificationsEnabled() && m.getNotificationChannel(CHANNEL).getImportance()!=NotificationManager.IMPORTANCE_NONE;
+ }
+ static final android.util.LruCache<Long,PendingIntent> links=new android.util.LruCache<>(300);
+ static String str(CharSequence s){return s==null?"":s.toString().trim();}
+ public void onNotificationPosted(StatusBarNotification s){
+  if(s==null)return;
+  String source;
+  switch(s.getPackageName()){
+   case "jp.naver.line.android": source="LINE"; break;
+   case "com.gworks.oneapp.works": source="LINE WORKS"; break;
+   default: return;
+  }
+  Notification n=s.getNotification();
+  if(n==null||s.isOngoing()||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||Notification.CATEGORY_CALL.equals(n.category)||n.fullScreenIntent!=null)return;
+  Bundle e=n.extras;if(e==null)return;
+  String title=str(e.getCharSequence(Notification.EXTRA_TITLE));
+  String room=str(e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
+  Parcelable[] batch=e.getParcelableArray(Notification.EXTRA_MESSAGES);
+  boolean posted=false,handled=false;
+  Map<String,Integer> occurrences=new HashMap<>();
+  if(batch!=null)for(Parcelable p:batch){
+   if(!(p instanceof Bundle))continue; Bundle b=(Bundle)p;
+   String body=str(b.getCharSequence("text"));if(body.isEmpty())continue;
+   Person person=b.getParcelable("sender_person");String sender=str(person==null?b.getCharSequence("sender"):person.getName());
+   String label=room.isEmpty()?title:room;
+   long ts=b.getLong("time",0);String key=new JSONArray().put(s.getKey()).put(label).put(sender).put(body).put(ts).toString();
+   int count=occurrences.containsKey(key)?occurrences.get(key)+1:1;occurrences.put(key,count);
+   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts>0?ts:s.getPostTime());
+  }
+  if(!handled){
+   String body=str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));if(body.isEmpty())body=str(e.getCharSequence(Notification.EXTRA_TEXT));
+   if(body.isEmpty())return;
+   String key=new JSONArray().put(s.getKey()).put(s.getPostTime()).put(title).put(body).toString();
+   posted=save(n.contentIntent,source,key,title,body,s.getPostTime());
+  }
+  if(posted && getSharedPreferences("ui",0).getBoolean(source.equals("LINE")?"hide":"hideWorks",false) && s.isClearable())cancelNotification(s.getKey());
+ }
+ boolean save(PendingIntent target,String source,String key,String title,String body,long time){
+  String label="【"+source+"】"+title;
+  long id=History.get(this).add(key,label,body,time);if(id==-1)return false;
+  String pkg=source.equals("LINE")?"jp.naver.line.android":"com.gworks.oneapp.works";
+  if(target!=null && !pkg.equals(target.getCreatorPackage()))target=null;
+  if(target!=null)links.put(id,target);
+  getSharedPreferences("ui",0).edit().putLong("last",id).apply();
+  if(!ready(this))return false;
+  PendingIntent open=target!=null?target:PendingIntent.getActivity(this,0,new Intent(this,Home.class),PendingIntent.FLAG_IMMUTABLE);
+  Notification preview=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.bubble).setContentTitle(label).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setWhen(time).setShowWhen(true).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build();
+  try{manager(this).notify((int)id,preview);return true;}catch(SecurityException ignored){return false;}
+ }
+}

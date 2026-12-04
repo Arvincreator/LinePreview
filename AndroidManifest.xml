@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="7" android:versionName="1.5.0">
+<uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+<queries><package android:name="jp.naver.line.android"/><package android:name="com.gworks.oneapp.works"/></queries>
+<application android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:label="LINE 訊息預覽" android:icon="@drawable/bubble" android:theme="@android:style/Theme.Material.NoActionBar">
+<activity android:name=".Home" android:exported="true" android:launchMode="singleTop"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+<service android:name=".Listener" android:label="LINE 訊息預覽" android:exported="false" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
+<service android:name=".Updates" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/><provider android:name=".ApkFile" android:authorities="tw.arvin.preview.updates" android:exported="false" android:grantUriPermissions="true"/></application></manifest>

@@ -1,0 +1,24 @@
+name: Publish signed APK
+on:
+  push:
+    branches: [main]
+    paths: ['dist/*.apk']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish verified release files
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          sha256sum -c SHA256SUMS
+          version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' ../AndroidManifest.xml)
+          apk="LinePreview-$version.apk"
+          test -s "$apk"
+          gh release create "v$version" "$apk" SHA256SUMS --target "$GITHUB_SHA" --title "LINE 訊息預覽 $version" --generate-notes
