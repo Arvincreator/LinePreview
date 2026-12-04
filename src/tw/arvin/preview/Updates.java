@@ -61,7 +61,7 @@ public class Updates extends JobService {
  }
  static void message(Context c,String s){android.widget.Toast.makeText(c,s,android.widget.Toast.LENGTH_LONG).show();}
  static void offer(Home a,String tag){
-  new AlertDialog.Builder(a).setTitle("可更新至 "+tag).setMessage("從官方 GitHub 發行頁下載 APK，並由 Android 確認更新。")
+  new AlertDialog.Builder(a).setTitle("可更新至 "+tag).setMessage("從 Arvincreator/LinePreview 的 GitHub 發行頁下載 APK，並由 Android 確認更新。")
    .setNegativeButton("稍後",null).setPositiveButton("更新",(d,w)->{
     if(!a.getPackageManager().canRequestPackageInstalls()){message(a,"請允許此來源安裝，返回後再按一次「檢查更新」。");a.launch(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));return;}
     message(a,"正在下載並檢查更新");queue.execute(()->download(a,tag));

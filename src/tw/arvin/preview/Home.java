@@ -115,6 +115,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   action(box,"開啟 App 資訊",false,v->launch(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
   box=card(panel,"關於與更新");
   action(box,"檢查更新",false,v->Updates.manual(this));
+  action(box,"免責聲明",false,v->readNotice("免責聲明",R.raw.disclaimer));
   action(box,"版權聲明",false,v->readNotice("版權聲明",R.raw.copyright_notice));
   action(box,"隱私權聲明",false,v->readNotice("隱私權聲明",R.raw.privacy));
   box=card(panel,"支持開發者");

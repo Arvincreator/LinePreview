@@ -1,0 +1,10 @@
+免責聲明
+
+我做這個工具，是為了方便在手機上逐則查看訊息。這是 Arvincreator 的個人專案，與 LINE、LINE WORKS 均無隸屬或合作關係。
+
+預覽只會顯示手機收到的通知內容。若聊天室已靜音、通知隱藏內文，或手機限制背景執行，預覽可能延遲或缺漏。重要訊息請回到原聊天室確認。
+
+我只在 GitHub 的 Arvincreator/LinePreview 發布 APK。這個 App 需要通知存取權，請避免安裝下載站、網路硬碟或群組轉傳的檔案。若安裝檔被修改，授權後可能讓私人對話或工作訊息外流。
+
+下載與分享請使用：
+https://github.com/Arvincreator/LinePreview/releases/latest
