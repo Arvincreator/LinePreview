@@ -268,7 +268,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    LinearLayout outer=new LinearLayout(Home.this);outer.setOrientation(1);
    LinearLayout line=new LinearLayout(Home.this);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(0,dp(14),0,dp(14));outer.addView(line);
    View strip=new View(Home.this);strip.setBackground(shape(works?0xff3691ff:0xffb4f44c,0,3));line.addView(strip,new LinearLayout.LayoutParams(dp(5),-1));
-   String avatarLabel=Avatar.show(Home.this,line,Long.parseLong(row[3]),!works);
+   String avatarLabel=Avatar.show(Home.this,line,Long.parseLong(row[3]),row[0]);
    LinearLayout main=new LinearLayout(Home.this);main.setOrientation(1);main.setPadding(dp(13),0,dp(4),0);line.addView(main,new LinearLayout.LayoutParams(0,-2,1));
    LinearLayout top=new LinearLayout(Home.this);top.setGravity(Gravity.CENTER_VERTICAL);main.addView(top);
    String tagLabel=source;

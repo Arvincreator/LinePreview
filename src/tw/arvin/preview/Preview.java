@@ -22,7 +22,7 @@ public class Preview extends Activity {
   try(Cursor row=History.get(this).getReadableDatabase().rawQuery("SELECT title,body FROM items WHERE id=?",new String[]{Long.toString(id)})){
    if(!row.moveToFirst()){line(content,"這則預覽已清除或超過保存上限。",17,0xffeeeeee);return;}
    LinearLayout identity=new LinearLayout(this);identity.setGravity(Gravity.CENTER_VERTICAL);content.addView(identity);
-   String label=Avatar.show(this,identity,id,row.getString(0).startsWith("【LINE】"));
+   String label=Avatar.show(this,identity,id,row.getString(0));
    if(!label.isEmpty())line(identity,"  "+label,15,0xffdedee0);
    String title=row.getString(0);line(content,title,20,title.startsWith("【LINE WORKS】")?0xff80b7ff:0xffb4f44c);
    line(content,row.getString(1),18,0xffeeeeee).setTextIsSelectable(true);

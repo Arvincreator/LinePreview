@@ -35,11 +35,18 @@ final class Avatar {
   ByteArrayOutputStream bytes=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes);
   History.get(c).getWritableDatabase().execSQL("INSERT OR REPLACE INTO avatars(id,label,image) SELECT id,?,? FROM items WHERE id=?",new Object[]{label,bytes.toByteArray(),id});
  }
- static String show(Context c,LinearLayout parent,long id,boolean line){
+ static String show(Context c,LinearLayout parent,long id,String title){
+  boolean line=title.startsWith("【LINE】");
+  String event="";
+  if(line){
+   String name=title.substring("【LINE】".length()).trim();
+   if(name.matches("(?:LINE\\s*)?未接來電"))event="未接來電";
+  }
   try(Cursor cursor=History.get(c).getReadableDatabase().rawQuery("SELECT label,image FROM avatars WHERE id=?",new String[]{Long.toString(id)})){
-   if(!cursor.moveToFirst())return "";
-   byte[] bytes=cursor.getBlob(1);Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(bmp==null)return "";
-   String label=cursor.getString(0);if(line){
+   if(!cursor.moveToFirst())return event;
+   byte[] bytes=cursor.getBlob(1);Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(bmp==null)return event;
+   String label=cursor.getString(0);if(!event.isEmpty())label=event;
+   else if(line){
     if("傳送者頭像".equals(label))label="好友/官方帳號";
     else if("通知圖示".equals(label))label="群組/社群";
    }
