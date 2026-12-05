@@ -35,14 +35,19 @@ final class Avatar {
   ByteArrayOutputStream bytes=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes);
   History.get(c).getWritableDatabase().execSQL("INSERT OR REPLACE INTO avatars(id,label,image) SELECT id,?,? FROM items WHERE id=?",new Object[]{label,bytes.toByteArray(),id});
  }
- static void show(Context c,LinearLayout parent,long id){
+ static String show(Context c,LinearLayout parent,long id,boolean line){
   try(Cursor cursor=History.get(c).getReadableDatabase().rawQuery("SELECT label,image FROM avatars WHERE id=?",new String[]{Long.toString(id)})){
-   if(!cursor.moveToFirst())return;
-   byte[] bytes=cursor.getBlob(1);Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(bmp==null)return;
-   String label=cursor.getString(0);LinearLayout badge=new LinearLayout(c);badge.setOrientation(1);badge.setGravity(android.view.Gravity.CENTER);
+   if(!cursor.moveToFirst())return "";
+   byte[] bytes=cursor.getBlob(1);Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(bmp==null)return "";
+   String label=cursor.getString(0);if(line){
+    if("傳送者頭像".equals(label))label="好友";
+    else if("通知圖示".equals(label))label="群組/社群";
+   }
    int side=Math.round(40*c.getResources().getDisplayMetrics().density);ImageView view=new ImageView(c);
    GradientDrawable circle=new GradientDrawable();circle.setShape(GradientDrawable.OVAL);circle.setColor(0xff252525);view.setBackground(circle);view.setClipToOutline(true);view.setImageBitmap(bmp);view.setContentDescription(label);
-   badge.addView(view,new LinearLayout.LayoutParams(side,side));TextView caption=new TextView(c);caption.setText(label);caption.setTextSize(11);caption.setTextColor(0xffc2c3c7);badge.addView(caption);parent.addView(badge);
+   LinearLayout.LayoutParams frame=new LinearLayout.LayoutParams(side,side);
+   frame.setMarginStart(Math.round(8*c.getResources().getDisplayMetrics().density));parent.addView(view,frame);
+   return label;
   }
  }
 }

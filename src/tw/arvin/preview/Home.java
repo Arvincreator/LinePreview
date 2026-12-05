@@ -242,10 +242,15 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    LinearLayout outer=new LinearLayout(Home.this);outer.setOrientation(1);
    LinearLayout line=new LinearLayout(Home.this);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(0,dp(14),0,dp(14));outer.addView(line);
    View strip=new View(Home.this);strip.setBackground(shape(works?0xff3691ff:0xffb4f44c,0,3));line.addView(strip,new LinearLayout.LayoutParams(dp(5),-1));
-   Avatar.show(Home.this,line,Long.parseLong(row[3]));
+   String avatarLabel=Avatar.show(Home.this,line,Long.parseLong(row[3]),!works);
    LinearLayout main=new LinearLayout(Home.this);main.setOrientation(1);main.setPadding(dp(13),0,dp(4),0);line.addView(main,new LinearLayout.LayoutParams(0,-2,1));
    LinearLayout top=new LinearLayout(Home.this);top.setGravity(Gravity.CENTER_VERTICAL);main.addView(top);
-   TextView tag=text(source,11,true);tag.setPadding(dp(7),dp(1),dp(7),dp(1));tag.setBackground(shape(Color.BLACK,0xff9c9ea2,5));top.addView(tag);
+   String tagLabel=source;
+   if(!avatarLabel.isEmpty()){
+    String separator=!works&&"群組/社群".equals(avatarLabel)?"．":" · ";
+    tagLabel+=separator+avatarLabel;
+   }
+   TextView tag=text(tagLabel,11,true);tag.setPadding(dp(7),dp(1),dp(7),dp(1));tag.setBackground(shape(Color.BLACK,0xff9c9ea2,5));top.addView(tag);
    top.addView(new View(Home.this),new LinearLayout.LayoutParams(0,1,1));
    TextView time=text(clock.format(new Date(Long.parseLong(row[2]))),13,false);time.setTextColor(0xffc2c3c7);top.addView(time);
    TextView title=text(name,19,true);title.setPadding(0,dp(4),0,0);main.addView(title);
