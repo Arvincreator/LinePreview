@@ -59,7 +59,8 @@ public class Listener extends NotificationListenerService{
   getSharedPreferences("ui",0).edit().putLong("last",id).apply();
   if(!ready(this))return false;
   PendingIntent open=target!=null?target:PendingIntent.getActivity(this,0,new Intent(this,Home.class),PendingIntent.FLAG_IMMUTABLE);
-  Notification preview=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.bubble).setContentTitle(label).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setWhen(time).setShowWhen(true).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build();
+  PendingIntent detail=PendingIntent.getActivity(this,(int)id,Preview.intent(this,id),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+  Notification preview=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.bubble).setContentTitle(label).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setWhen(time).setShowWhen(true).setVisibility(Notification.VISIBILITY_PRIVATE).addAction(new Notification.Action.Builder(null,"預覽",detail).build()).setContentIntent(open).setAutoCancel(true).build();
   try{manager(this).notify((int)id,preview);return true;}catch(SecurityException ignored){return false;}
  }
 }

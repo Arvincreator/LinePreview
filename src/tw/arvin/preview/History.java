@@ -6,9 +6,18 @@ import java.util.*;
 class History extends SQLiteOpenHelper {
  static History db;
  static synchronized History get(Context c){if(db==null) db=new History(c.getApplicationContext());return db;}
- private History(Context c){super(c,"preview.db",null,2);}
+ private History(Context c){super(c,"preview.db",null,6);}
  public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER)");}
- public void onUpgrade(SQLiteDatabase d,int a,int b){if(a<2)d.execSQL("UPDATE items SET title='【LINE】' || title");}
+ public void onUpgrade(SQLiteDatabase d,int oldVersion,int newVersion){
+  if(oldVersion<2)d.execSQL("UPDATE items SET title='【LINE】' || title");
+  if(oldVersion>=3 && oldVersion<=5){
+   d.execSQL("ALTER TABLE items RENAME TO items_test");
+   onCreate(d);
+   d.execSQL("INSERT INTO items(id,token,title,body,stamp) SELECT id,token,title,body,stamp FROM items_test");
+   d.execSQL("UPDATE sqlite_sequence SET seq=MAX(seq,COALESCE((SELECT seq FROM sqlite_sequence WHERE name='items_test'),0)) WHERE name='items'");
+   d.execSQL("DROP TABLE items_test");
+  }
+ }
  long add(String token,String title,String body,long stamp){
   ContentValues v=new ContentValues();v.put("token",token);v.put("title",title);v.put("body",body);v.put("stamp",stamp);
   SQLiteDatabase d=getWritableDatabase();long id=d.insertWithOnConflict("items",null,v,SQLiteDatabase.CONFLICT_IGNORE);

@@ -17,8 +17,8 @@ public class Updates extends JobService {
  static String installed(Context c) throws Exception{return c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;}
  static boolean newer(String tag,String local){
   if(!tag.matches("v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}"))return false;
-  String[] a=tag.substring(1).split("\\."),b=local.split("\\.");
-  for(int i=0;i<3;i++){int delta=Integer.parseInt(a[i])-Integer.parseInt(b[i]);if(delta!=0)return delta>0;}return false;
+  String[] a=tag.substring(1).split("\\."),b=local.split("-",2)[0].split("\\.");
+  for(int i=0;i<3;i++){int delta=Integer.parseInt(a[i])-Integer.parseInt(b[i]);if(delta!=0)return delta>0;}return local.contains("-");
  }
  static void start(Context c){
   Context app=c.getApplicationContext();
