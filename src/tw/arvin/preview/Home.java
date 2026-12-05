@@ -110,7 +110,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   step=-1;replay=false;LinearLayout panel=page("通知設定");
   permissions(panel);
   LinearLayout box=card(panel,"隱藏原通知");
-  note(box,"開啟後，成功顯示預覽時會收起該 App 的原通知。");
+  note(box,"開啟後會收起原通知，桌面圖示的數字也可能消失。想保留 LINE 的角標，請關閉下方的 LINE 開關。");
   toggle(box,"LINE","hide",LIME);toggle(box,"LINE WORKS","hideWorks",BLUE);
   box=card(panel,"使用說明");action(box,"重看使用導覽",false,v->{replay=true;showGuide(0);});
   note(box,"若接收經常中斷，可到 App 資訊檢查電池設定。");
@@ -155,7 +155,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    LinearLayout box=card(panel,"試收第一則訊息");
    note(box,"在 LINE 或 LINE WORKS 開啟通知及訊息內容預覽，回到手機主畫面，再請朋友傳一則新訊息。");
    box=card(panel,"長按預覽，點一下進聊天室");
-   note(box,"長按首頁訊息，或展開通知後按「預覽」，即可閱讀通知所含的完整文字。點一下訊息可開啟原聊天室。想減少重複通知，可在齒輪設定分別隱藏原通知。");
+   note(box,"長按首頁訊息，或展開通知後按「預覽」，即可閱讀通知所含的完整文字。點一下訊息可開啟原聊天室。想保留桌面角標，請保留原通知。");
   }
   action(panel,index==2?(replay?"回到設定":"開始使用"):"下一步",true,v->{if(index==2)finishGuide();else showGuide(index+1);});
   if(index>0)action(panel,"上一步",false,v->showGuide(index-1));
@@ -251,7 +251,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    LinearLayout top=new LinearLayout(Home.this);top.setGravity(Gravity.CENTER_VERTICAL);main.addView(top);
    String tagLabel=source;
    if(!avatarLabel.isEmpty()){
-    String separator=!works&&"群組/社群".equals(avatarLabel)?"．":" · ";
+    String separator=!works?"．":" · ";
     tagLabel+=separator+avatarLabel;
    }
    TextView tag=text(tagLabel,11,true);tag.setPadding(dp(7),dp(1),dp(7),dp(1));tag.setBackground(shape(Color.BLACK,0xff9c9ea2,5));top.addView(tag);

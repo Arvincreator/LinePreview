@@ -40,7 +40,7 @@ final class Avatar {
    if(!cursor.moveToFirst())return "";
    byte[] bytes=cursor.getBlob(1);Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(bmp==null)return "";
    String label=cursor.getString(0);if(line){
-    if("傳送者頭像".equals(label))label="好友";
+    if("傳送者頭像".equals(label))label="好友/官方帳號";
     else if("通知圖示".equals(label))label="群組/社群";
    }
    int side=Math.round(40*c.getResources().getDisplayMetrics().density);ImageView view=new ImageView(c);
