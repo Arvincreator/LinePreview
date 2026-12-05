@@ -25,6 +25,11 @@ public class Listener extends NotificationListenerService{
    case "com.gworks.oneapp.works": source="LINE WORKS"; break;
    default: return;
   }
+  worker.execute(()->receive(s,source));
+ }
+ final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
+ public void onDestroy(){worker.shutdown();super.onDestroy();}
+ void receive(StatusBarNotification s,String source){
   Notification n=s.getNotification();
   if(n==null||s.isOngoing()||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||Notification.CATEGORY_CALL.equals(n.category)||n.fullScreenIntent!=null)return;
   Bundle e=n.extras;if(e==null)return;
@@ -40,19 +45,22 @@ public class Listener extends NotificationListenerService{
    String label=room.isEmpty()?title:room;
    long ts=b.getLong("time",0);String key=new JSONArray().put(s.getKey()).put(label).put(sender).put(body).put(ts).toString();
    int count=occurrences.containsKey(key)?occurrences.get(key)+1:1;occurrences.put(key,count);
-   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts>0?ts:s.getPostTime());
+   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts>0?ts:s.getPostTime(),person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null);
   }
   if(!handled){
    String body=str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));if(body.isEmpty())body=str(e.getCharSequence(Notification.EXTRA_TEXT));
    if(body.isEmpty())return;
    String key=new JSONArray().put(s.getKey()).put(s.getPostTime()).put(title).put(body).toString();
-   posted=save(n.contentIntent,source,key,title,body,s.getPostTime());
+   posted=save(n.contentIntent,source,key,title,body,s.getPostTime(),null,n.getLargeIcon());
   }
   if(posted && getSharedPreferences("ui",0).getBoolean(source.equals("LINE")?"hide":"hideWorks",false) && s.isClearable())cancelNotification(s.getKey());
  }
- boolean save(PendingIntent target,String source,String key,String title,String body,long time){
+ boolean save(PendingIntent target,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon){
   String label="【"+source+"】"+title;
   long id=History.get(this).add(key,label,body,time);if(id==-1)return false;
+  Avatar avatar=Avatar.read(this,senderIcon,"傳送者頭像");
+  if(avatar==null)avatar=Avatar.read(this,largeIcon,"通知圖示");
+  if(avatar!=null)avatar.store(this,id);
   String pkg=source.equals("LINE")?"jp.naver.line.android":"com.gworks.oneapp.works";
   if(target!=null && !pkg.equals(target.getCreatorPackage()))target=null;
   if(target!=null)links.put(id,target);
@@ -60,7 +68,9 @@ public class Listener extends NotificationListenerService{
   if(!ready(this))return false;
   PendingIntent open=target!=null?target:PendingIntent.getActivity(this,0,new Intent(this,Home.class),PendingIntent.FLAG_IMMUTABLE);
   PendingIntent detail=PendingIntent.getActivity(this,(int)id,Preview.intent(this,id),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-  Notification preview=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.bubble).setContentTitle(label).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setWhen(time).setShowWhen(true).setVisibility(Notification.VISIBILITY_PRIVATE).addAction(new Notification.Action.Builder(null,"預覽",detail).build()).setContentIntent(open).setAutoCancel(true).build();
+  Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.bubble).setContentTitle(label).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setWhen(time).setShowWhen(true).setVisibility(Notification.VISIBILITY_PRIVATE).addAction(new Notification.Action.Builder(null,"預覽",detail).build()).setContentIntent(open).setAutoCancel(true);
+  if(avatar!=null)builder.setLargeIcon(avatar.bitmap);
+  Notification preview=builder.build();
   try{manager(this).notify((int)id,preview);return true;}catch(SecurityException ignored){return false;}
  }
 }

@@ -1,0 +1,48 @@
+package tw.arvin.preview;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.widget.*;
+import java.io.ByteArrayOutputStream;
+
+final class Avatar {
+ final Bitmap bitmap;
+ final String label;
+ Avatar(Bitmap bitmap,String label){this.bitmap=bitmap;this.label=label;}
+ static Avatar read(Context c,Icon icon,String label){
+  if(icon==null)return null;
+  try{
+   Bitmap out;
+   if(icon.getType()==Icon.TYPE_URI || icon.getType()==Icon.TYPE_URI_ADAPTIVE_BITMAP){
+    if(!"content".equals(icon.getUri().getScheme()))return null;
+    out=ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.getContentResolver(),icon.getUri()),(d,i,s)->{
+     d.setTargetSize(96,96);d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+    });
+   }else{
+    Drawable drawable=icon.loadDrawable(c);if(drawable==null)return null;
+    if(drawable instanceof BitmapDrawable){
+     Bitmap b=((BitmapDrawable)drawable).getBitmap();
+     if(b.getConfig()==Bitmap.Config.HARDWARE)drawable=new BitmapDrawable(c.getResources(),b.copy(Bitmap.Config.ARGB_8888,false));
+    }
+    out=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);drawable.setBounds(0,0,96,96);drawable.draw(new Canvas(out));
+   }
+   return new Avatar(out,label);
+  }catch(Exception ignored){return null;}
+ }
+ void store(Context c,long id){
+  ByteArrayOutputStream bytes=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes);
+  History.get(c).getWritableDatabase().execSQL("INSERT OR REPLACE INTO avatars(id,label,image) SELECT id,?,? FROM items WHERE id=?",new Object[]{label,bytes.toByteArray(),id});
+ }
+ static void show(Context c,LinearLayout parent,long id){
+  try(Cursor cursor=History.get(c).getReadableDatabase().rawQuery("SELECT label,image FROM avatars WHERE id=?",new String[]{Long.toString(id)})){
+   if(!cursor.moveToFirst())return;
+   byte[] bytes=cursor.getBlob(1);Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(bmp==null)return;
+   String label=cursor.getString(0);LinearLayout badge=new LinearLayout(c);badge.setOrientation(1);badge.setGravity(android.view.Gravity.CENTER);
+   int side=Math.round(40*c.getResources().getDisplayMetrics().density);ImageView view=new ImageView(c);
+   GradientDrawable circle=new GradientDrawable();circle.setShape(GradientDrawable.OVAL);circle.setColor(0xff252525);view.setBackground(circle);view.setClipToOutline(true);view.setImageBitmap(bmp);view.setContentDescription(label);
+   badge.addView(view,new LinearLayout.LayoutParams(side,side));TextView caption=new TextView(c);caption.setText(label);caption.setTextSize(11);caption.setTextColor(0xffc2c3c7);badge.addView(caption);parent.addView(badge);
+  }
+ }
+}

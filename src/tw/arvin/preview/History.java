@@ -6,8 +6,12 @@ import java.util.*;
 class History extends SQLiteOpenHelper {
  static History db;
  static synchronized History get(Context c){if(db==null) db=new History(c.getApplicationContext());return db;}
- private History(Context c){super(c,"preview.db",null,6);}
- public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER)");}
+ private History(Context c){super(c,"preview.db",null,7);}
+ public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER)");createAvatars(d);}
+ private void createAvatars(SQLiteDatabase d){
+  d.execSQL("CREATE TABLE IF NOT EXISTS avatars(id INTEGER PRIMARY KEY,label TEXT NOT NULL,image BLOB NOT NULL)");
+  d.execSQL("CREATE TRIGGER IF NOT EXISTS clear_avatar AFTER DELETE ON items BEGIN DELETE FROM avatars WHERE id=OLD.id; END");
+ }
  public void onUpgrade(SQLiteDatabase d,int oldVersion,int newVersion){
   if(oldVersion<2)d.execSQL("UPDATE items SET title='【LINE】' || title");
   if(oldVersion>=3 && oldVersion<=5){
@@ -17,6 +21,7 @@ class History extends SQLiteOpenHelper {
    d.execSQL("UPDATE sqlite_sequence SET seq=MAX(seq,COALESCE((SELECT seq FROM sqlite_sequence WHERE name='items_test'),0)) WHERE name='items'");
    d.execSQL("DROP TABLE items_test");
   }
+  createAvatars(d);
  }
  long add(String token,String title,String body,long stamp){
   ContentValues v=new ContentValues();v.put("token",token);v.put("title",title);v.put("body",body);v.put("stamp",stamp);

@@ -21,6 +21,7 @@ public class Preview extends Activity {
   ScrollView scroll=new ScrollView(this);root.addView(scroll);LinearLayout content=new LinearLayout(this);content.setOrientation(1);scroll.addView(content);
   try(Cursor row=History.get(this).getReadableDatabase().rawQuery("SELECT title,body FROM items WHERE id=?",new String[]{Long.toString(id)})){
    if(!row.moveToFirst()){line(content,"這則預覽已清除或超過保存上限。",17,0xffeeeeee);return;}
+   Avatar.show(this,content,id);
    String title=row.getString(0);line(content,title,20,title.startsWith("【LINE WORKS】")?0xff80b7ff:0xffb4f44c);
    line(content,row.getString(1),18,0xffeeeeee).setTextIsSelectable(true);
 
