@@ -138,6 +138,11 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
    prefs.edit().putInt("guideStep",existing?-1:0).apply();
   }
+  if(!prefs.getBoolean("soundGuideIntroduced",false)){
+   SharedPreferences.Editor editor=prefs.edit().putBoolean("soundGuideIntroduced",true);
+   if(prefs.getInt("guideStep",0)<0)editor.putInt("guideStep",1);
+   editor.apply();
+  }
   if(state!=null && state.getBoolean("selecting")){
    selecting=true;
    long[] ids=state.getLongArray("selected");
@@ -152,7 +157,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   }else if(pending>=0)showGuide(pending);
  }
  ScrollView overlay;
- TextView accessStatus,notifyStatus;
+ TextView accessStatus,notifyStatus,soundStatus,vibrationStatus;
  int step=-1;
  boolean replay;
  static final int LIME=0xffb4f44c, BLUE=0xff80b7ff;
@@ -164,7 +169,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  }
  LinearLayout page(String title){
   if(overlay!=null)root.removeView(overlay);
-  accessStatus=null;notifyStatus=null;
+  accessStatus=null;notifyStatus=null;soundStatus=null;vibrationStatus=null;
   for(int i=0;i<root.getChildCount();i++)root.getChildAt(i).setVisibility(View.GONE);
   overlay=new ScrollView(this);root.addView(overlay);
   LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(0,dp(16),0,dp(24));overlay.addView(panel);
@@ -198,7 +203,21 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    }else if(Listener.manager(this).areNotificationsEnabled()){
     launch(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,Listener.CHANNEL));
    }else launch(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
-  });updatePermissions();
+  });
+  box=card(panel,"聲音和震動");
+  LinearLayout indicators=new LinearLayout(this);box.addView(indicators);
+  soundStatus=text("",14,true);indicators.addView(soundStatus,new LinearLayout.LayoutParams(0,-2,1));
+  vibrationStatus=text("",14,true);indicators.addView(vibrationStatus,new LinearLayout.LayoutParams(0,-2,1));
+  note(box,"想收到有聲提醒，請在「逐則訊息預覽」選擇提醒、設定通知音並開啟震動。三星手機也可在 App 通知設定確認「聲音和震動」。手機靜音或勿擾模式仍可能讓提醒保持安靜。");
+  action(box,"設定聲音和震動",false,v->{
+   Listener.ready(this);
+   if(!Listener.manager(this).areNotificationsEnabled()){
+    launch(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
+    return;
+   }
+   launch(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,Listener.CHANNEL));
+  });
+  updatePermissions();
  }
  void toggle(LinearLayout box,String label,String key,int color){
   Switch sw=new Switch(this);sw.setText(label);sw.setTextColor(color);sw.setMinHeight(dp(52));sw.setSwitchPadding(dp(8));
@@ -283,7 +302,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   if(primary)homeSponsor=coffee;
  }
  void home(){
-  if(overlay!=null)root.removeView(overlay);overlay=null;accessStatus=null;notifyStatus=null;step=-1;replay=false;
+  if(overlay!=null)root.removeView(overlay);overlay=null;accessStatus=null;notifyStatus=null;soundStatus=null;vibrationStatus=null;step=-1;replay=false;
   for(int i=0;i<root.getChildCount();i++)root.getChildAt(i).setVisibility(View.VISIBLE);
   refresh();
  }
@@ -375,7 +394,18 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  void updatePermissions(){
   if(accessStatus==null || notifyStatus==null)return;
   status(accessStatus,Listener.manager(this).isNotificationListenerAccessGranted(new ComponentName(this,Listener.class)));
-  status(notifyStatus,Listener.ready(this));
+  boolean enabled=Listener.ready(this);
+  status(notifyStatus,enabled);
+  NotificationChannel channel=Listener.manager(this).getNotificationChannel(Listener.CHANNEL);
+  if(soundStatus!=null){
+   boolean alerts=enabled && channel!=null && channel.getImportance()>=NotificationManager.IMPORTANCE_DEFAULT;
+   settingStatus(soundStatus,"聲音",alerts && channel.getSound()!=null);
+   settingStatus(vibrationStatus,"震動",alerts && channel.shouldVibrate());
+  }
+ }
+ void settingStatus(TextView label,String name,boolean enabled){
+  status(label,enabled);
+  label.setText((enabled?"● ":"○ ")+name+(enabled?"已開啟":"未開啟"));
  }
  void status(TextView label,boolean enabled){
   label.setText(enabled?"● 已開啟":"○ 尚未開啟");label.setTextColor(enabled?LIME:0xffffc382);label.setPadding(0,dp(4),0,0);

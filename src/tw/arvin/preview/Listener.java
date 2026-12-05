@@ -11,9 +11,15 @@ public class Listener extends NotificationListenerService{
  static NotificationManager manager(Context c){return c.getSystemService(NotificationManager.class);}
  static boolean ready(Context c){
   NotificationManager m=manager(c);
-  NotificationChannel ch=new NotificationChannel(CHANNEL,"逐則訊息預覽",NotificationManager.IMPORTANCE_LOW);
-  ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);m.createNotificationChannel(ch);
-  return m.areNotificationsEnabled() && m.getNotificationChannel(CHANNEL).getImportance()!=NotificationManager.IMPORTANCE_NONE;
+  NotificationChannel ch=m.getNotificationChannel(CHANNEL);
+  if(ch==null){
+   ch=new NotificationChannel(CHANNEL,"逐則訊息預覽",NotificationManager.IMPORTANCE_DEFAULT);
+   ch.enableVibration(true);
+   ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+   m.createNotificationChannel(ch);
+   ch=m.getNotificationChannel(CHANNEL);
+  }
+  return m.areNotificationsEnabled() && ch!=null && ch.getImportance()!=NotificationManager.IMPORTANCE_NONE;
  }
  static final android.util.LruCache<Long,PendingIntent> links=new android.util.LruCache<>(300);
  static String str(CharSequence s){return s==null?"":s.toString().trim();}
