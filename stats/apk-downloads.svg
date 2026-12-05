@@ -13,8 +13,8 @@
 <text x="68" y="99.0" text-anchor="end">600</text>
 <path d="M78 57.0 H704" stroke="#3d5059"/>
 <text x="68" y="62.0" text-anchor="end">800</text>
-<polyline points="391.00,63.10" fill="none" stroke="#69ddc5" stroke-width="3"/>
+<polyline points="391.00,61.07" fill="none" stroke="#69ddc5" stroke-width="3"/>
 <text x="391" y="230" text-anchor="middle">2026-12-05</text>
-<circle cx="391" cy="63.10499999999999" r="5" fill="#69ddc5"/>
-<text x="391" y="52.10499999999999" text-anchor="middle">767</text>
+<circle cx="391" cy="61.06999999999999" r="5" fill="#69ddc5"/>
+<text x="391" y="50.06999999999999" text-anchor="middle">778</text>
 <text x="391" y="256" text-anchor="middle">日期（台灣時間）</text></g></svg>
