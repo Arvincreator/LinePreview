@@ -25,6 +25,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  TextView heading=text("訊息預覽",30,true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
  button(bar,"清除",v->new AlertDialog.Builder(this).setMessage("清除本機所有預覽紀錄與預覽通知？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{Listener.links.evictAll();History.get(this).clear();Listener.manager(this).cancelAll();refresh();}).show());
  Button gear=button(bar,"⚙",v->showSettings());gear.setContentDescription("通知設定");gear.setTextSize(24);
+ sponsorButton(root,true);
  list=new ListView(this);list.setDivider(null);root.addView(list);
  list.setOnItemLongClickListener((parent,view,position,itemId)->{Object item=parent.getItemAtPosition(position);if(!(item instanceof String[]))return false;startActivity(Preview.intent(this,Long.parseLong(((String[])item)[3])));return true;});
  list.setOnItemClickListener((parent,view,position,itemId)->{
@@ -120,13 +121,16 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   action(box,"版權聲明",false,v->readNotice("版權聲明",R.raw.copyright_notice));
   action(box,"隱私權聲明",false,v->readNotice("隱私權聲明",R.raw.privacy));
   box=card(panel,"支持開發者");
-  action(box,"☕ 請 Arvin 喝杯咖啡 ↗",false,v->{
+  sponsorButton(box,false);
+  action(panel,"完成設定",true,v->home());
+ }
+ void sponsorButton(LinearLayout box,boolean primary){
+  action(box,"☕ 請 Arvin 喝杯咖啡 ↗",primary,v->{
    Uri page=Uri.parse("https://buymeacoffee.com/arvincreator");
    try{startActivity(new Intent(Intent.ACTION_VIEW,page).addCategory(Intent.CATEGORY_BROWSABLE));}
    catch(ActivityNotFoundException ex){new AlertDialog.Builder(this).setTitle("無法開啟贊助頁").setMessage(page.toString())
     .setNegativeButton("關閉",null).setPositiveButton("複製連結",(dialog,which)->getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("贊助連結",page.toString()))).show();}
   });
-  action(panel,"完成設定",true,v->home());
  }
  void home(){
   if(overlay!=null)root.removeView(overlay);overlay=null;accessStatus=null;notifyStatus=null;step=-1;replay=false;
