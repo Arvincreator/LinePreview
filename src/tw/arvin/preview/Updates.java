@@ -24,16 +24,28 @@ public class Updates extends JobService {
   Context app=c.getApplicationContext();
   JobScheduler scheduler=app.getSystemService(JobScheduler.class);
   if(scheduler.getPendingJob(395)==null)scheduler.schedule(new JobInfo.Builder(395,new ComponentName(app,Updates.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(12*HOUR).setPersisted(true).build());
-  queue.execute(()->check(app,null));
+
  }
- public boolean onStartJob(JobParameters p){queue.execute(()->{check(this,null);jobFinished(p,false);});return true;}
+ public boolean onStartJob(JobParameters p){queue.execute(()->{check(this,null,false);jobFinished(p,false);});return true;}
  public boolean onStopJob(JobParameters p){return true;}
  static HttpURLConnection connection(String address)throws Exception{
   HttpURLConnection h=(HttpURLConnection)new URL(address).openConnection();h.setConnectTimeout(12000);h.setReadTimeout(20000);h.setRequestProperty("User-Agent","LinePreview-Android");return h;
  }
- static void manual(Home a){queue.execute(()->check(a.getApplicationContext(),a));}
- static void check(Context c,Home a){
+ static long remaining(Context c){
+  return c.getSharedPreferences("updates",0).getLong("snoozeUntil",0)-System.currentTimeMillis();
+ }
+ static void snooze(Home a){
+  long delay=48*HOUR;
+  a.getSharedPreferences("updates",0).edit().putLong("snoozeUntil",System.currentTimeMillis()+delay).remove("notified").apply();
+  a.getSystemService(NotificationManager.class).cancel("updates",1);
+  a.getSystemService(JobScheduler.class).schedule(new JobInfo.Builder(396,new ComponentName(a,Updates.class))
+   .setMinimumLatency(delay).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build());
+ }
+ static void manual(Home a){queue.execute(()->check(a.getApplicationContext(),a,true));}
+ static void foreground(Home a){queue.execute(()->check(a.getApplicationContext(),a,false));}
+ static void check(Context c,Home a,boolean manual){
   android.content.SharedPreferences prefs=c.getSharedPreferences("updates",0);
+  if(!manual && remaining(c)>0)return;
   if(a==null && System.currentTimeMillis()-prefs.getLong("last",0)<HOUR)return;
   try{
    HttpURLConnection h=connection("https://api.github.com/repos/"+REPO+"/releases/latest");
@@ -48,8 +60,13 @@ public class Updates extends JobService {
     JSONArray assets=release.getJSONArray("assets");for(int i=0;i<assets.length();i++)if(name.equals(assets.getJSONObject(i).optString("name")))found=true;
     if(!found)throw new IOException();}
    prefs.edit().putLong("last",System.currentTimeMillis()).apply();
-   if(a!=null){a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()){if(update)offer(a,tag);else message(a,"目前已是最新版本");}});}
-   else if(update && !tag.equals(prefs.getString("notified",""))){
+   if(a!=null){a.runOnUiThread(()->{if(a.visible && !a.isFinishing() && !a.isDestroyed()){
+     if(!manual && remaining(c)>0)return;
+     if(update && manual && a.overlay!=null)a.home();
+     a.showUpdate(update?tag:null);
+     if(manual && !update)message(a,"目前已是最新版本");
+    }});}
+   else if(update && remaining(c)<=0 && !tag.equals(prefs.getString("notified",""))){
     NotificationManager m=c.getSystemService(NotificationManager.class);m.createNotificationChannel(new NotificationChannel("updates","版本更新",3));
     if(m.areNotificationsEnabled()&&m.getNotificationChannel("updates").getImportance()>0){
      Intent i=new Intent(c,Home.class).setAction("tw.arvin.preview.CHECK_UPDATE");
@@ -57,15 +74,15 @@ public class Updates extends JobService {
      m.notify("updates",1,new Notification.Builder(c,"updates").setSmallIcon(R.drawable.bubble).setContentTitle("有新版本 "+tag).setContentText("點選以查看及安裝更新").setContentIntent(pi).setAutoCancel(true).build());
      prefs.edit().putString("notified",tag).apply();}
    }
-  }catch(Exception ex){if(a!=null)a.runOnUiThread(()->message(a,"暫時無法取得版本資訊，請稍後再試。"));}
+  }catch(Exception ex){if(manual && a!=null)a.runOnUiThread(()->message(a,"暫時無法取得版本資訊，請稍後再試。"));}
  }
  static void message(Context c,String s){android.widget.Toast.makeText(c,s,android.widget.Toast.LENGTH_LONG).show();}
- static void offer(Home a,String tag){
-  new AlertDialog.Builder(a).setTitle("可更新至 "+tag).setMessage("從 Arvincreator/LinePreview 的 GitHub 發行頁下載 APK，並由 Android 確認更新。")
-   .setNegativeButton("稍後",null).setPositiveButton("更新",(d,w)->{
-    if(!a.getPackageManager().canRequestPackageInstalls()){message(a,"請允許此來源安裝，返回後再按一次「檢查更新」。");a.launch(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));return;}
-    message(a,"正在下載並檢查更新");queue.execute(()->download(a,tag));
-   }).show();
+ static void install(Home a,String tag){
+  if(!a.getPackageManager().canRequestPackageInstalls()){
+   message(a,"請允許此來源安裝，返回後再按「更新」。");
+   a.launch(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));return;
+  }
+  message(a,"正在下載並檢查更新");queue.execute(()->download(a,tag));
  }
  static void download(Home a,String tag){
   File temp=null;

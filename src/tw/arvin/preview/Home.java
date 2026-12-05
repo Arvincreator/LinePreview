@@ -25,7 +25,8 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  TextView heading=text("訊息預覽",30,true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
  button(bar,"清除",v->new AlertDialog.Builder(this).setMessage("清除本機所有預覽紀錄與預覽通知？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{Listener.links.evictAll();History.get(this).clear();Listener.manager(this).cancelAll();refresh();}).show());
  Button gear=button(bar,"⚙",v->showSettings());gear.setContentDescription("通知設定");gear.setTextSize(24);
- sponsorButton(root,true);
+ updateSlot=new LinearLayout(this);updateSlot.setOrientation(1);root.addView(updateSlot);
+ sponsorButton(updateSlot,true);
  list=new ListView(this);list.setDivider(null);root.addView(list);
  list.setOnItemLongClickListener((parent,view,position,itemId)->{Object item=parent.getItemAtPosition(position);if(!(item instanceof String[]))return false;startActivity(Preview.intent(this,Long.parseLong(((String[])item)[3])));return true;});
  list.setOnItemClickListener((parent,view,position,itemId)->{
@@ -196,6 +197,27 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
     if(app!=null)launch(app);else Toast.makeText(this,"無法開啟 "+name,Toast.LENGTH_SHORT).show();
    }).show();
  }
+ boolean visible;
+ LinearLayout updateSlot;
+ String bannerTag;
+ final Runnable checkAfterDelay=()->Updates.foreground(this);
+ void armReminder(){
+  updateSlot.removeCallbacks(checkAfterDelay);
+  long delay=Updates.remaining(this);
+  if(visible && delay>0)updateSlot.postDelayed(checkAfterDelay,delay);
+ }
+ void showUpdate(String tag){
+  if(java.util.Objects.equals(tag,bannerTag))return;
+  bannerTag=tag;updateSlot.removeAllViews();
+  if(tag==null){sponsorButton(updateSlot,true);return;}
+  LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+  row.setPadding(dp(10),dp(4),dp(4),dp(4));row.setBackground(shape(0xff20251b,LIME,12));updateSlot.addView(row);
+  row.addView(text("有新版本 "+tag,15,true),new LinearLayout.LayoutParams(0,-2,1));
+  button(row,"更新",v->Updates.install(this,tag)).setTextColor(LIME);
+  button(row,"稍候",v->{Updates.snooze(this);showUpdate(null);armReminder();});
+ }
+ protected void onStart(){super.onStart();visible=true;armReminder();Updates.foreground(this);}
+ protected void onStop(){visible=false;updateSlot.removeCallbacks(checkAfterDelay);super.onStop();}
  protected void onResume(){super.onResume();prefs.registerOnSharedPreferenceChangeListener(this);refresh();}
  protected void onPause(){prefs.unregisterOnSharedPreferenceChangeListener(this);super.onPause();}
  public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);refresh();}
