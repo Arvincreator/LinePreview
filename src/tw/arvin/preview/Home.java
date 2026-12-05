@@ -14,6 +14,96 @@ import java.util.*;
 public class Home extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
  LinearLayout root; ListView list; SharedPreferences prefs;
  int ink=0xfff6f6f5,accent=0xffe0e1e2;
+ boolean hintPlayed;
+ View hint;
+ FrameLayout tour;
+ final Runnable introduceSwipe=this::introduceSwipe;
+ SwipeRow firstMessage(){
+  for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof SwipeRow)return (SwipeRow)list.getChildAt(i);
+  return null;
+ }
+ void stopHint(){
+  if(hint!=null){hint.animate().cancel();hint.setTranslationX(0);hint=null;}
+ }
+ void introduceSwipe(){
+  if(!visible || overlay!=null || selecting || tour!=null || isFinishing())return;
+  if(!prefs.getBoolean("swipeTourSeen",false)){showTour(false);return;}
+  SwipeRow row=firstMessage();
+  if(row==null || hintPlayed || !android.animation.ValueAnimator.areAnimatorsEnabled())return;
+  hintPlayed=true;hint=row.front;
+  final View front=hint;
+  front.animate().translationX(-dp(52)).setDuration(240).withEndAction(()->{
+   if(hint==front)front.animate().translationX(0).setDuration(460)
+    .setInterpolator(new android.view.animation.OvershootInterpolator(0.65f)).withEndAction(()->{if(hint==front)hint=null;}).start();
+  }).start();
+ }
+ void showTour(boolean multi){
+  FrameLayout screen=findViewById(android.R.id.content);
+  if(tour!=null)screen.removeView(tour);
+  View focus=multi?selectButton:firstMessage();
+  tour=new FrameLayout(this){
+   final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+   @Override protected void onDraw(Canvas canvas){
+    canvas.save();
+    Rect bounds=new Rect();
+    if(focus!=null && focus.getGlobalVisibleRect(bounds)){
+     int[] xy=new int[2];getLocationOnScreen(xy);bounds.offset(-xy[0],-xy[1]);
+     canvas.clipOutRect(bounds);
+    }
+    paint.setColor(0xcf000000);canvas.drawRect(0,0,getWidth(),getHeight(),paint);canvas.restore();
+   }
+  };
+  tour.setWillNotDraw(false);tour.setClickable(true);screen.addView(tour,new FrameLayout.LayoutParams(-1,-1));
+  root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+  LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(18),dp(15),dp(18),dp(12));
+  card.setBackground(shape(0xff202327,0xff54604c,16));
+  FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+  pos.setMargins(dp(18),dp(10),dp(18),root.getPaddingBottom()+dp(12));tour.addView(card,pos);
+  TextView title=text(multi?"多筆一起清除":"向左滑動清除",21,true);
+  card.addView(title);note(card,multi?"點首頁上方的「選取」，勾選紀錄後再按「清除」。":"向左拖動一筆紀錄會露出垃圾桶。底色會隨距離轉紅。超過卡片一半後放開，卡片會往左滑出並清除；半途放開就會復位。");
+  action(card,multi?"完成":"下一步",true,v->{if(multi)finishTour();else showTour(true);});
+  if(!multi)button(card,"略過",v->finishTour());
+  tour.announceForAccessibility(title.getText());
+ }
+ void finishTour(){
+  if(tour==null)return;
+  ((ViewGroup)tour.getParent()).removeView(tour);tour=null;
+  root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+  prefs.edit().putBoolean("swipeTourSeen",true).apply();
+  list.postDelayed(introduceSwipe,250);
+ }
+ class SwipeRow extends FrameLayout {
+  final View front;
+  android.animation.ValueAnimator motion;
+  final android.animation.ArgbEvaluator colors=new android.animation.ArgbEvaluator();
+  void slideTo(float distance){
+   front.setTranslationX(-distance);
+   float progress=Math.min(1f,distance/Math.max(1f,getWidth()*0.68f));
+   setBackgroundColor((Integer)colors.evaluate(progress,0xffffaba6,0xffff443f));
+  }
+  void resetSlide(){
+   if(motion!=null)motion.cancel();
+   front.animate().cancel();slideTo(0);
+  }
+  void settle(boolean remove,Runnable done){
+   float start=Math.max(0,-front.getTranslationX());
+   motion=android.animation.ValueAnimator.ofFloat(start,remove?getWidth():0);
+   motion.setDuration(remove?205:200);
+   motion.setInterpolator(remove?new android.view.animation.AccelerateInterpolator(1.5f):new android.view.animation.DecelerateInterpolator());
+   motion.addUpdateListener(animation->slideTo((Float)animation.getAnimatedValue()));
+   if(done!=null)motion.addListener(new android.animation.AnimatorListenerAdapter(){
+    @Override public void onAnimationEnd(android.animation.Animator animation){done.run();}
+   });
+   motion.start();
+  }
+  SwipeRow(View content,long id){
+   super(Home.this);front=content;setTag(id);setBackgroundColor(0xffffaba6);
+   ImageView trash=new ImageView(Home.this);trash.setImageResource(R.drawable.delete_record);
+   FrameLayout.LayoutParams icon=new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+   icon.rightMargin=dp(14);addView(trash,icon);
+   front.setBackgroundColor(Color.BLACK);addView(front,new FrameLayout.LayoutParams(-1,-2));
+  }
+ }
  int dp(float n){return Math.round(getResources().getDisplayMetrics().density*n);}
  TextView text(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(ink);if(bold)t.setTypeface(Typeface.DEFAULT,1);return t;}
  void launch(Intent i){try{startActivity(i);}catch(ActivityNotFoundException ex){Toast.makeText(this,"請從手機設定開啟此項目",0).show();}}
@@ -26,6 +116,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  selectButton=button(bar,"選取",v->setSelecting(!selecting));
  clearButton=button(bar,"清除",v->{if(selecting){confirmSelected();return;}new AlertDialog.Builder(this).setMessage("清除本機所有預覽紀錄與預覽通知？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{Listener.links.evictAll();History.get(this).clear();Listener.manager(this).cancelAll();refresh();}).show();});
  Button gear=button(bar,"⚙",v->showSettings());gear.setContentDescription("通知設定");gear.setTextSize(24);
+ if(state!=null && state.containsKey("coffeeIndex")){coffeeIndex=state.getInt("coffeeIndex");restoreCoffee=true;}
  updateSlot=new LinearLayout(this);updateSlot.setOrientation(1);root.addView(updateSlot);
  sponsorButton(updateSlot,true);
  list=new HistoryList();list.setDivider(null);root.addView(list);
@@ -38,6 +129,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    else openChat(row);
   }
  });
+  if(!prefs.contains("guideStep"))prefs.edit().putBoolean("swipeTourSeen",true).apply();
   if(!prefs.contains("guideStep")){
    boolean existing=false;
    try{
@@ -67,7 +159,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  protected void onSaveInstanceState(Bundle out){
   long[] ids=new long[selected.size()];int n=0;for(long id:selected)ids[n++]=id;
   out.putLongArray("selected",ids);out.putBoolean("selecting",selecting);
-  super.onSaveInstanceState(out);out.putBoolean("panel",overlay!=null);
+  super.onSaveInstanceState(out);out.putInt("coffeeIndex",coffeeIndex);out.putBoolean("panel",overlay!=null);
   out.putInt("step",step);out.putBoolean("replay",replay);
  }
  LinearLayout page(String title){
@@ -134,17 +226,61 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   action(box,"免責聲明",false,v->readNotice("免責聲明",R.raw.disclaimer));
   action(box,"版權聲明",false,v->readNotice("版權聲明",R.raw.copyright_notice));
   action(box,"隱私權聲明",false,v->readNotice("隱私權聲明",R.raw.privacy));
-  box=card(panel,"支持開發者");
+  box=card(panel,"贊助開發者");
   sponsorButton(box,false);
   action(panel,"完成設定",true,v->home());
  }
+ static final String[] COFFEE_LINES={
+  "App 免費，Arvin 的咖啡隨喜 ☕",
+  "要請 Arvin 喝杯咖啡嗎？他說好",
+  "一杯咖啡，讓 Arvin 從待機變開機",
+  "今日贊助品項，一杯續命拿鐵",
+  "如果好用值得一杯，我喝冰的 ☕",
+  "請 Arvin 喝一杯，他會秒讀秒謝",
+  "這裡接受咖啡形式的掌聲 👏",
+  "一杯給 Arvin，冰塊也算你的心意",
+  "想請客的話，Arvin 的杯子剛好空了",
+  "本日隱藏功能，請作者喝咖啡",
+  "給Arvin的鼓勵，一杯咖啡應該沒問題吧？",
+  "這杯若是你請，第一口就敬你",
+  "你的咖啡贊助，Arvin 本人簽收",
+  "想請 Arvin 喝拿鐵，可以點這個按鈕",
+  "一杯咖啡，就能解鎖作者的笑容",
+  "咖啡隨喜，謝意是特大杯",
+  "請 Arvin 喝杯美式，謝謝自動加倍",
+  "喜歡這個 App？作者可以被請客喔",
+  "這杯你請的話，拉花想像成愛心",
+  "先請作者喝咖啡，再跟朋友聊是非 ☕"
+ };
+ int coffeeIndex;
+ boolean restoreCoffee;
+ Button homeSponsor;
+ String sponsorText(){return "贊助開發者："+COFFEE_LINES[coffeeIndex]+" ↗";}
+ void rotateSponsor(){
+  if(restoreCoffee)restoreCoffee=false;
+  else{
+   int all=(1<<COFFEE_LINES.length)-1;
+   int remaining=prefs.getInt("coffeeRemaining",0)&all;
+   if(remaining==0)remaining=all;
+   int previous=prefs.getInt("sponsorCopyIndexV2",-1);
+   ArrayList<Integer> choices=new ArrayList<>();
+   for(int i=0;i<COFFEE_LINES.length;i++){
+    if((remaining&(1<<i))!=0 && (remaining!=all || i!=previous))choices.add(i);
+   }
+   coffeeIndex=choices.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(choices.size()));
+   prefs.edit().putInt("sponsorCopyIndexV2",coffeeIndex)
+    .putInt("coffeeRemaining",remaining & ~(1<<coffeeIndex)).apply();
+  }
+  if(homeSponsor!=null)homeSponsor.setText(sponsorText());
+ }
  void sponsorButton(LinearLayout box,boolean primary){
-  action(box,"☕ 請 Arvin 喝杯咖啡 ↗",primary,v->{
+  Button coffee=action(box,primary?sponsorText():"贊助開發者：請 Arvin 喝杯咖啡 ↗",primary,v->{
    Uri page=Uri.parse("https://buymeacoffee.com/arvincreator");
    try{startActivity(new Intent(Intent.ACTION_VIEW,page).addCategory(Intent.CATEGORY_BROWSABLE));}
    catch(ActivityNotFoundException ex){new AlertDialog.Builder(this).setTitle("無法開啟贊助頁").setMessage(page.toString())
     .setNegativeButton("關閉",null).setPositiveButton("複製連結",(dialog,which)->getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("贊助連結",page.toString()))).show();}
   });
+  if(primary)homeSponsor=coffee;
  }
  void home(){
   if(overlay!=null)root.removeView(overlay);overlay=null;accessStatus=null;notifyStatus=null;step=-1;replay=false;
@@ -183,6 +319,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   TextView tag=text(source,12,true);tag.setTextColor(color);content.addView(tag);content.addView(text(title,17,true));content.addView(text(message,15,false));
  }
  @Override public void onBackPressed(){
+  if(tour!=null){finishTour();return;}
   if(overlay==null){if(selecting)setSelecting(false);else super.onBackPressed();return;}
   if(step>0)showGuide(step-1);else if(step==0)finishGuide();else home();
  }
@@ -221,7 +358,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  }
  void showUpdate(String tag){
   if(java.util.Objects.equals(tag,bannerTag))return;
-  bannerTag=tag;updateSlot.removeAllViews();
+  bannerTag=tag;homeSponsor=null;updateSlot.removeAllViews();
   if(tag==null){sponsorButton(updateSlot,true);return;}
   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
   row.setPadding(dp(10),dp(4),dp(4),dp(4));row.setBackground(shape(0xff20251b,LIME,12));updateSlot.addView(row);
@@ -229,8 +366,8 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   button(row,"更新",v->Updates.install(this,tag)).setTextColor(LIME);
   button(row,"稍候",v->{Updates.snooze(this);showUpdate(null);armReminder();});
  }
- protected void onStart(){super.onStart();visible=true;armReminder();Updates.foreground(this);}
- protected void onStop(){visible=false;updateSlot.removeCallbacks(checkAfterDelay);super.onStop();}
+ protected void onStart(){super.onStart();rotateSponsor();hintPlayed=false;visible=true;armReminder();Updates.foreground(this);}
+ protected void onStop(){visible=false;list.removeCallbacks(introduceSwipe);stopHint();updateSlot.removeCallbacks(checkAfterDelay);super.onStop();}
  protected void onResume(){super.onResume();prefs.registerOnSharedPreferenceChangeListener(this);refresh();}
  protected void onPause(){prefs.unregisterOnSharedPreferenceChangeListener(this);super.onPause();}
  public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);refresh();}
@@ -273,19 +410,25 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  class HistoryList extends ListView {
   float downX,downY;
   Long touchedId;
-  View touchedRow;
+  SwipeRow touchedRow;
+  boolean dismissing,refreshPending;
   boolean swiping;
   final int slop;
   HistoryList(){super(Home.this);slop=ViewConfiguration.get(Home.this).getScaledTouchSlop();}
   void ignoreSwipe(){touchedId=null;}
   @Override public boolean dispatchTouchEvent(MotionEvent event){
+   if(dismissing)return true;
    int action=event.getActionMasked();
    float x=event.getX(),y=event.getY();
    if(action==MotionEvent.ACTION_DOWN){
+    hintPlayed=true;stopHint();
     downX=x;downY=y;swiping=false;touchedId=null;
     int pos=pointToPosition((int)x,(int)y);
-    touchedRow=getChildAt(pos-getFirstVisiblePosition());
-    if(!selecting && touchedRow!=null && touchedRow.getTag() instanceof Long)touchedId=(Long)touchedRow.getTag();
+    View child=getChildAt(pos-getFirstVisiblePosition());
+    touchedRow=child instanceof SwipeRow?(SwipeRow)child:null;
+    if(!selecting && touchedRow!=null){
+     touchedId=(Long)touchedRow.getTag();touchedRow.resetSlide();
+    }
    }
    if(action==MotionEvent.ACTION_POINTER_DOWN)touchedId=null;
    float left=downX-x,vertical=Math.abs(y-downY);
@@ -297,12 +440,21 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
     }
    }
    if(swiping){
-    if(touchedRow!=null)touchedRow.setTranslationX(-Math.max(0,left));
+    SwipeRow row=touchedRow;
+    float distance=Math.min(row.getWidth(),Math.max(0,left));
+    if(action!=MotionEvent.ACTION_CANCEL)row.slideTo(distance);
     if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
-     if(touchedRow!=null)touchedRow.setTranslationX(0);
      Long id=touchedId;swiping=false;touchedId=null;
-     if(action==MotionEvent.ACTION_UP && id!=null && left>=dp(72) && left>vertical*1.5f)
-      removeRecords(Collections.singleton(id));
+     boolean commit=action==MotionEvent.ACTION_UP && id!=null && distance>row.getWidth()*0.5f && left>vertical*1.5f;
+     if(commit){
+      dismissing=true;
+      row.settle(true,()->{
+       dismissing=false;refreshPending=false;removeRecords(Collections.singleton(id));
+      });
+     }else{
+      row.settle(false,null);
+      if(refreshPending){refreshPending=false;refresh();}
+     }
     }
     return true;
    }
@@ -310,6 +462,8 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   }
  }
  void refresh(){
+  HistoryList historyList=(HistoryList)list;
+  if(historyList.swiping || historyList.dismissing){historyList.refreshPending=true;return;}
   updatePermissions();
   entries.clear();String last="";String today=day.format(new Date());
   Set<Long> live=new HashSet<>();
@@ -322,6 +476,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   if(selecting){selected.retainAll(live);updateSelection();}
   if(entries.isEmpty())entries.add("尚無訊息。請在右上角設定開啟通知權限。");
   if(feed==null){feed=new Feed();list.setAdapter(feed);}else feed.notifyDataSetChanged();
+  list.removeCallbacks(introduceSwipe);list.postDelayed(introduceSwipe,300);
  }
  GradientDrawable shape(int fill,int stroke,int radius){
   GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));
@@ -365,7 +520,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    TextView title=text(name,19,true);title.setPadding(0,dp(4),0,0);main.addView(title);
    TextView body=text(row[1],16,false);body.setTextColor(0xffdedee0);main.addView(body);
    TextView arrow=text("›",21,false);arrow.setTextColor(0xffaaacaf);line.addView(arrow);
-   View divider=new View(Home.this);divider.setBackgroundColor(0xff303033);outer.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));return outer;
+   View divider=new View(Home.this);divider.setBackgroundColor(0xff303033);outer.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));return new SwipeRow(outer,id);
   }
  }
 }
