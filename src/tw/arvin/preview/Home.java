@@ -22,16 +22,21 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Color.BLACK);
  root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(18)+i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),dp(18)+i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});setContentView(root);
  LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(0,dp(14),0,dp(8));root.addView(bar);
- TextView heading=text("訊息預覽",30,true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
- button(bar,"清除",v->new AlertDialog.Builder(this).setMessage("清除本機所有預覽紀錄與預覽通知？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{Listener.links.evictAll();History.get(this).clear();Listener.manager(this).cancelAll();refresh();}).show());
+ heading=text("訊息預覽",30,true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+ selectButton=button(bar,"選取",v->setSelecting(!selecting));
+ clearButton=button(bar,"清除",v->{if(selecting){confirmSelected();return;}new AlertDialog.Builder(this).setMessage("清除本機所有預覽紀錄與預覽通知？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{Listener.links.evictAll();History.get(this).clear();Listener.manager(this).cancelAll();refresh();}).show();});
  Button gear=button(bar,"⚙",v->showSettings());gear.setContentDescription("通知設定");gear.setTextSize(24);
  updateSlot=new LinearLayout(this);updateSlot.setOrientation(1);root.addView(updateSlot);
  sponsorButton(updateSlot,true);
- list=new ListView(this);list.setDivider(null);root.addView(list);
- list.setOnItemLongClickListener((parent,view,position,itemId)->{Object item=parent.getItemAtPosition(position);if(!(item instanceof String[]))return false;startActivity(Preview.intent(this,Long.parseLong(((String[])item)[3])));return true;});
+ list=new HistoryList();list.setDivider(null);root.addView(list);
+ list.setOnItemLongClickListener((parent,view,position,itemId)->{Object item=parent.getItemAtPosition(position);if(!(item instanceof String[]))return false;if(selecting)return true;((HistoryList)list).ignoreSwipe();startActivity(Preview.intent(this,Long.parseLong(((String[])item)[3])));return true;});
  list.setOnItemClickListener((parent,view,position,itemId)->{
   Object item=parent.getItemAtPosition(position);
-  if(item instanceof String[])openChat((String[])item);
+  if(item instanceof String[]){
+   String[] row=(String[])item;
+   if(selecting){long id=Long.parseLong(row[3]);if(!selected.remove(id))selected.add(id);updateSelection();feed.notifyDataSetChanged();}
+   else openChat(row);
+  }
  });
   if(!prefs.contains("guideStep")){
    boolean existing=false;
@@ -40,6 +45,12 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
     existing=info.firstInstallTime<info.lastUpdateTime;
    }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
    prefs.edit().putInt("guideStep",existing?-1:0).apply();
+  }
+  if(state!=null && state.getBoolean("selecting")){
+   selecting=true;
+   long[] ids=state.getLongArray("selected");
+   if(ids!=null)for(long id:ids)selected.add(id);
+   updateSelection();
   }
   Updates.start(this);updateIntent(getIntent());
   int pending=prefs.getInt("guideStep",-1);
@@ -54,6 +65,8 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  boolean replay;
  static final int LIME=0xffb4f44c, BLUE=0xff80b7ff;
  protected void onSaveInstanceState(Bundle out){
+  long[] ids=new long[selected.size()];int n=0;for(long id:selected)ids[n++]=id;
+  out.putLongArray("selected",ids);out.putBoolean("selecting",selecting);
   super.onSaveInstanceState(out);out.putBoolean("panel",overlay!=null);
   out.putInt("step",step);out.putBoolean("replay",replay);
  }
@@ -170,7 +183,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   TextView tag=text(source,12,true);tag.setTextColor(color);content.addView(tag);content.addView(text(title,17,true));content.addView(text(message,15,false));
  }
  @Override public void onBackPressed(){
-  if(overlay==null){super.onBackPressed();return;}
+  if(overlay==null){if(selecting)setSelecting(false);else super.onBackPressed();return;}
   if(step>0)showGuide(step-1);else if(step==0)finishGuide();else home();
  }
  private void openChat(String[] row){
@@ -234,14 +247,79 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  final SimpleDateFormat day=new SimpleDateFormat("yyyy/MM/dd",Locale.TAIWAN);
  final SimpleDateFormat clock=new SimpleDateFormat("HH:mm",Locale.TAIWAN);
  Feed feed;
+ TextView heading;
+ Button selectButton,clearButton;
+ boolean selecting;
+ final Set<Long> selected=new HashSet<>();
+ void updateSelection(){
+  heading.setText(selecting?"已選 "+selected.size():"訊息預覽");
+  selectButton.setText(selecting?"取消":"選取");
+  clearButton.setEnabled(!selecting || !selected.isEmpty());
+ }
+ void setSelecting(boolean enable){
+  selecting=enable;selected.clear();updateSelection();refresh();
+ }
+ void confirmSelected(){
+  Set<Long> ids=new HashSet<>(selected);
+  if(ids.isEmpty())return;
+  new AlertDialog.Builder(this).setMessage("清除所選的 "+ids.size()+" 筆預覽紀錄與通知？")
+   .setNegativeButton("取消",null).setPositiveButton("清除",(dialog,which)->removeRecords(ids)).show();
+ }
+ void removeRecords(Set<Long> ids){
+  History.get(this).remove(ids);
+  for(long id:ids){Listener.links.remove(id);Listener.manager(this).cancel((int)id);}
+  setSelecting(false);
+ }
+ class HistoryList extends ListView {
+  float downX,downY;
+  Long touchedId;
+  View touchedRow;
+  boolean swiping;
+  final int slop;
+  HistoryList(){super(Home.this);slop=ViewConfiguration.get(Home.this).getScaledTouchSlop();}
+  void ignoreSwipe(){touchedId=null;}
+  @Override public boolean dispatchTouchEvent(MotionEvent event){
+   int action=event.getActionMasked();
+   float x=event.getX(),y=event.getY();
+   if(action==MotionEvent.ACTION_DOWN){
+    downX=x;downY=y;swiping=false;touchedId=null;
+    int pos=pointToPosition((int)x,(int)y);
+    touchedRow=getChildAt(pos-getFirstVisiblePosition());
+    if(!selecting && touchedRow!=null && touchedRow.getTag() instanceof Long)touchedId=(Long)touchedRow.getTag();
+   }
+   if(action==MotionEvent.ACTION_POINTER_DOWN)touchedId=null;
+   float left=downX-x,vertical=Math.abs(y-downY);
+   if(action==MotionEvent.ACTION_MOVE && touchedId!=null && !swiping){
+    if(vertical>slop && vertical>=left || left < -slop)touchedId=null;
+    else if(left>slop && left>vertical*1.5f){
+     MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
+     super.dispatchTouchEvent(cancel);cancel.recycle();swiping=true;
+    }
+   }
+   if(swiping){
+    if(touchedRow!=null)touchedRow.setTranslationX(-Math.max(0,left));
+    if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
+     if(touchedRow!=null)touchedRow.setTranslationX(0);
+     Long id=touchedId;swiping=false;touchedId=null;
+     if(action==MotionEvent.ACTION_UP && id!=null && left>=dp(72) && left>vertical*1.5f)
+      removeRecords(Collections.singleton(id));
+    }
+    return true;
+   }
+   return super.dispatchTouchEvent(event);
+  }
+ }
  void refresh(){
   updatePermissions();
   entries.clear();String last="";String today=day.format(new Date());
+  Set<Long> live=new HashSet<>();
   for(String[] row:History.get(this).recent()){
+   if(selecting)live.add(Long.parseLong(row[3]));
    String date=day.format(new Date(Long.parseLong(row[2])));
    if(!last.equals(date)){entries.add(today.equals(date)?"今天":date);last=date;}
    entries.add(row);
   }
+  if(selecting){selected.retainAll(live);updateSelection();}
   if(entries.isEmpty())entries.add("尚無訊息。請在右上角設定開啟通知權限。");
   if(feed==null){feed=new Feed();list.setAdapter(feed);}else feed.notifyDataSetChanged();
  }
@@ -268,7 +346,12 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    LinearLayout outer=new LinearLayout(Home.this);outer.setOrientation(1);
    LinearLayout line=new LinearLayout(Home.this);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(0,dp(14),0,dp(14));outer.addView(line);
    View strip=new View(Home.this);strip.setBackground(shape(works?0xff3691ff:0xffb4f44c,0,3));line.addView(strip,new LinearLayout.LayoutParams(dp(5),-1));
-   String avatarLabel=Avatar.show(Home.this,line,Long.parseLong(row[3]),row[0]);
+   long id=Long.parseLong(row[3]);outer.setTag(id);
+   if(selecting){
+    CheckBox mark=new CheckBox(Home.this);mark.setClickable(false);mark.setFocusable(false);mark.setChecked(selected.contains(id));
+    line.addView(mark);
+   }
+   String avatarLabel=Avatar.show(Home.this,line,Long.parseLong(row[3]),row[0],row[4]);
    LinearLayout main=new LinearLayout(Home.this);main.setOrientation(1);main.setPadding(dp(13),0,dp(4),0);line.addView(main,new LinearLayout.LayoutParams(0,-2,1));
    LinearLayout top=new LinearLayout(Home.this);top.setGravity(Gravity.CENTER_VERTICAL);main.addView(top);
    String tagLabel=source;

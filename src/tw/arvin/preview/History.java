@@ -29,6 +29,14 @@ class History extends SQLiteOpenHelper {
   if(id!=-1)d.execSQL("DELETE FROM items WHERE id <= (SELECT id FROM items ORDER BY id DESC LIMIT 1 OFFSET 300)");
   return id;
  }
- ArrayList<String[]> recent(){ArrayList<String[]> rows=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT title,body,stamp,id FROM items ORDER BY stamp DESC,id DESC",null)){while(c.moveToNext())rows.add(new String[]{c.getString(0),c.getString(1),c.getString(2),c.getString(3)});}return rows;}
+ ArrayList<String[]> recent(){ArrayList<String[]> rows=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT title,body,stamp,id,token FROM items ORDER BY stamp DESC,id DESC",null)){while(c.moveToNext())rows.add(new String[]{c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4)});}return rows;}
+ void remove(Set<Long> ids){
+  SQLiteDatabase d=getWritableDatabase();
+  d.beginTransaction();
+  try{
+   for(long id:ids)d.delete("items","id=?",new String[]{Long.toString(id)});
+   d.setTransactionSuccessful();
+  }finally{d.endTransaction();}
+ }
  void clear(){getWritableDatabase().delete("items",null,null);}
 }

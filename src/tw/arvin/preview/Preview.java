@@ -19,10 +19,10 @@ public class Preview extends Activity {
   TextView heading=new TextView(this);heading.setText("訊息預覽");heading.setTextSize(24);top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
   Button close=new Button(this);close.setText("關閉");close.setOnClickListener(v->finish());top.addView(close);
   ScrollView scroll=new ScrollView(this);root.addView(scroll);LinearLayout content=new LinearLayout(this);content.setOrientation(1);scroll.addView(content);
-  try(Cursor row=History.get(this).getReadableDatabase().rawQuery("SELECT title,body FROM items WHERE id=?",new String[]{Long.toString(id)})){
+  try(Cursor row=History.get(this).getReadableDatabase().rawQuery("SELECT title,body,token FROM items WHERE id=?",new String[]{Long.toString(id)})){
    if(!row.moveToFirst()){line(content,"這則預覽已清除或超過保存上限。",17,0xffeeeeee);return;}
    LinearLayout identity=new LinearLayout(this);identity.setGravity(Gravity.CENTER_VERTICAL);content.addView(identity);
-   String label=Avatar.show(this,identity,id,row.getString(0));
+   String label=Avatar.show(this,identity,id,row.getString(0),row.getString(2));
    if(!label.isEmpty())line(identity,"  "+label,15,0xffdedee0);
    String title=row.getString(0);line(content,title,20,title.startsWith("【LINE WORKS】")?0xff80b7ff:0xffb4f44c);
    line(content,row.getString(1),18,0xffeeeeee).setTextIsSelectable(true);

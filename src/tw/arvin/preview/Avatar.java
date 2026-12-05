@@ -35,12 +35,24 @@ final class Avatar {
   ByteArrayOutputStream bytes=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes);
   History.get(c).getWritableDatabase().execSQL("INSERT OR REPLACE INTO avatars(id,label,image) SELECT id,?,? FROM items WHERE id=?",new Object[]{label,bytes.toByteArray(),id});
  }
- static String show(Context c,LinearLayout parent,long id,String title){
+ static boolean hasGroupSender(String token,String name){
+  if(token==null)return false;
+  int suffix=token.lastIndexOf("]#");
+  if(suffix<0)return false;
+  try{
+   org.json.JSONArray fields=new org.json.JSONArray(token.substring(0,suffix+1));
+   if(fields.length()!=5)return false;
+   String conversation=fields.getString(1),sender=fields.getString(2);
+   return conversation.equals(name) && !conversation.isEmpty() && !sender.isEmpty() && !sender.equals(conversation);
+  }catch(org.json.JSONException ignored){return false;}
+ }
+ static String show(Context c,LinearLayout parent,long id,String title,String token){
   boolean line=title.startsWith("【LINE】");
   String event="";
   if(line){
    String name=title.substring("【LINE】".length()).trim();
    if(name.matches("(?:LINE\\s*)?未接來電"))event="未接來電";
+   else if(hasGroupSender(token,name))event="群組";
   }
   try(Cursor cursor=History.get(c).getReadableDatabase().rawQuery("SELECT label,image FROM avatars WHERE id=?",new String[]{Long.toString(id)})){
    if(!cursor.moveToFirst())return event;
@@ -48,7 +60,7 @@ final class Avatar {
    String label=cursor.getString(0);if(!event.isEmpty())label=event;
    else if(line){
     if("傳送者頭像".equals(label))label="好友/官方帳號";
-    else if("通知圖示".equals(label))label="群組/社群";
+    else if("通知圖示".equals(label))label="社群";
    }
    int side=Math.round(40*c.getResources().getDisplayMetrics().density);ImageView view=new ImageView(c);
    GradientDrawable circle=new GradientDrawable();circle.setShape(GradientDrawable.OVAL);circle.setColor(0xff252525);view.setBackground(circle);view.setClipToOutline(true);view.setImageBitmap(bmp);view.setContentDescription(label);
