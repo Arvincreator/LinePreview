@@ -6,8 +6,32 @@ import java.util.*;
 class History extends SQLiteOpenHelper {
  static History db;
  static synchronized History get(Context c){if(db==null) db=new History(c.getApplicationContext());return db;}
- private History(Context c){super(c,"preview.db",null,8);}
- public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER)");createAvatars(d);createAliases(d);}
+ private History(Context c){super(c,"preview.db",null,9);}
+ public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER)");createAvatars(d);createAliases(d);createRoutes(d);}
+ private void createRoutes(SQLiteDatabase d){
+  d.execSQL("CREATE TABLE IF NOT EXISTS routes(id INTEGER PRIMARY KEY, route TEXT NOT NULL)");
+  d.execSQL("CREATE TRIGGER IF NOT EXISTS clear_route AFTER DELETE ON items BEGIN DELETE FROM routes WHERE id=OLD.id; END");
+ }
+ long idForToken(String token){
+  try(Cursor c=getReadableDatabase().rawQuery("SELECT id FROM items WHERE token=? UNION ALL SELECT item FROM aliases WHERE token=? LIMIT 1",new String[]{token,token})){
+   return c.moveToFirst()?c.getLong(0):-1;
+  }
+ }
+ void rememberRoute(long id,String route){
+  getWritableDatabase().execSQL("INSERT OR REPLACE INTO routes(id,route) SELECT id,? FROM items WHERE id=?",new Object[]{route,id});
+ }
+ String routeFor(long id){
+  try(Cursor c=getReadableDatabase().rawQuery("SELECT route FROM routes WHERE id=?",new String[]{Long.toString(id)})){
+   return c.moveToFirst()?c.getString(0):null;
+  }
+ }
+ List<Long> sameConversation(long id){
+  List<Long> ids=new ArrayList<>();ids.add(id);
+  try(Cursor c=getReadableDatabase().rawQuery("SELECT id FROM routes WHERE route=(SELECT route FROM routes WHERE id=?) AND id<>? ORDER BY id DESC",new String[]{Long.toString(id),Long.toString(id)})){
+   while(c.moveToNext())ids.add(c.getLong(0));
+  }
+  return ids;
+ }
  private void createAliases(SQLiteDatabase d){
   d.execSQL("CREATE TABLE IF NOT EXISTS aliases(token TEXT PRIMARY KEY,item INTEGER NOT NULL)");
   d.execSQL("CREATE TRIGGER IF NOT EXISTS clear_alias AFTER DELETE ON items BEGIN DELETE FROM aliases WHERE item=OLD.id; END");
@@ -25,7 +49,7 @@ class History extends SQLiteOpenHelper {
    d.execSQL("UPDATE sqlite_sequence SET seq=MAX(seq,COALESCE((SELECT seq FROM sqlite_sequence WHERE name='items_test'),0)) WHERE name='items'");
    d.execSQL("DROP TABLE items_test");
   }
-  createAvatars(d);createAliases(d);
+  createAvatars(d);createAliases(d);createRoutes(d);
  }
  // Match earlier entries in a cumulative notification one-to-one. Its last
  // entry is new unless its exact token has already been recorded.

@@ -267,6 +267,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    new AlertDialog.Builder(this).setTitle(title).setMessage(content).setPositiveButton("關閉",null).show();
   }
  }
+ static final String UPDATE_NOTICE="更新後，通知紀錄仍會保留，可繼續查看全文。App 重新啟動時會清除暫存在記憶體中的連結，因此部分舊紀錄可能無法再開啟原本的 LINE 或 LINE WORKS 聊天室。這是正常現象。";
  void showSettings(){
   step=-1;replay=false;LinearLayout panel=page("通知設定");
   permissions(panel);
@@ -277,6 +278,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   note(box,"若接收經常中斷，可到 App 資訊檢查電池設定。");
   action(box,"開啟 App 資訊",false,v->launch(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
   box=card(panel,"關於與更新");
+  note(box,UPDATE_NOTICE);
   action(box,"檢查更新",false,v->Updates.manual(this));
   if("1.7.10-test2".equals(testVersion())){
    action(box,"預覽更新通知列（測試）",false,v->{home();renderUpdate("1.7.10-test2",true);});
@@ -384,22 +386,41 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  private void openChat(String[] row){
   long id=Long.parseLong(row[3]);
   String pkg=row[0].startsWith("【LINE WORKS】")?"com.gworks.oneapp.works":"jp.naver.line.android";
-  PendingIntent target=Listener.links.get(id);
-  if(target==null){
-   for(android.service.notification.StatusBarNotification item:Listener.manager(this).getActiveNotifications()){
-    if(item.getId()==(int)id){target=item.getNotification().contentIntent;break;}
-   }
+  java.util.Map<Long,PendingIntent> active=new java.util.HashMap<>();
+  for(android.service.notification.StatusBarNotification item:Listener.manager(this).getActiveNotifications()){
+   if(item.getTag()==null && Listener.CHANNEL.equals(item.getNotification().getChannelId()))
+    active.put((long)item.getId(),item.getNotification().contentIntent);
   }
-  if(target!=null && pkg.equals(target.getCreatorPackage())){
+  History history=History.get(this);
+  java.util.LinkedHashSet<PendingIntent> targets=new java.util.LinkedHashSet<>();
+  for(long candidate:history.sameConversation(id)){
+   targets.add(Listener.links.get(candidate));targets.add(active.get(candidate));
+  }
+  String route=history.routeFor(id);
+  Listener listener=Listener.connected;
+  if(listener!=null){
    try{
-    ActivityOptions opts=ActivityOptions.makeBasic();
-    if(Build.VERSION.SDK_INT>=34)opts.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
-    target.send(this,0,null,null,null,null,opts.toBundle());
-    return;
-   }catch(PendingIntent.CanceledException | SecurityException ignored){Listener.links.remove(id);}
+    android.service.notification.StatusBarNotification[] originals=listener.getActiveNotifications();
+    if(originals!=null){
+     for(android.service.notification.StatusBarNotification item:originals){
+      Notification n=item.getNotification();
+      if(!pkg.equals(item.getPackageName()) || n==null || (n.flags&Notification.FLAG_GROUP_SUMMARY)!=0)continue;
+      if(route!=null && route.equals(Listener.routeOf(item)))targets.add(n.contentIntent);
+     }
+    }
+   }catch(SecurityException ignored){/* Original notifications are unavailable. */}
+  }
+  for(PendingIntent target:targets){
+    if(target==null || !pkg.equals(target.getCreatorPackage()))continue;
+    try{
+     ActivityOptions opts=ActivityOptions.makeBasic();
+     if(Build.VERSION.SDK_INT>=34)opts.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+     target.send(this,0,null,null,null,null,opts.toBundle());
+     return;
+    }catch(PendingIntent.CanceledException | SecurityException ignored){/* Try the next available link. */}
   }
   String name=pkg.equals("jp.naver.line.android")?"LINE":"LINE WORKS";
-  new AlertDialog.Builder(this).setMessage("這則訊息的聊天室連結已失效，或原通知沒有提供連結。")
+  new AlertDialog.Builder(this).setTitle("無法開啟原聊天室").setMessage("這筆通知紀錄仍可長按查看全文。更新後，或原通知的連結失效時，可能無法再直接開啟原聊天室。")
    .setNegativeButton("留在預覽",null).setPositiveButton("開啟 "+name,(dialog,which)->{
     Intent app=getPackageManager().getLaunchIntentForPackage(pkg);
     if(app!=null)launch(app);else Toast.makeText(this,"無法開啟 "+name,Toast.LENGTH_SHORT).show();
@@ -431,6 +452,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   row.addView(text(demo?"更新提醒示範":"有新版本 "+tag,15,true),new LinearLayout.LayoutParams(0,-2,1));
   button(row,"更新",v->{if(demo)Updates.message(this,"這是測試示範");else Updates.install(this,tag);}).setTextColor(LIME);
   button(row,"稍候",v->{if(!demo)Updates.snooze(this);renderUpdate(null,false);armReminder();});
+  note(updateSlot,UPDATE_NOTICE);
   LinearLayout details=new LinearLayout(this);details.setOrientation(1);details.setPadding(dp(12),0,dp(12),dp(8));
   details.setBackground(shape(0xff20251b,0,12));details.setVisibility(View.GONE);updateSlot.addView(details);
   TextView notes=text(demo?"• 改善連續收到 LINE 訊息時，第一則預覽偶爾重複出現的問題。\n• 首頁更新提醒可展開查看本次更新內容及完整版本歷程。\n• 調整免責聲明的下載來源提醒。":"正在讀取更新內容…",15,false);

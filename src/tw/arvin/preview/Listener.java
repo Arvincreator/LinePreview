@@ -23,7 +23,15 @@ public class Listener extends NotificationListenerService{
  }
  static final android.util.LruCache<Long,PendingIntent> links=new android.util.LruCache<>(300);
  static String str(CharSequence s){return s==null?"":s.toString().trim();}
- public void onNotificationPosted(StatusBarNotification s){
+ static volatile Listener connected;
+ @Override public void onListenerDisconnected(){if(connected==this)connected=null;super.onListenerDisconnected();}
+ @Override public void onListenerConnected(){
+  super.onListenerConnected();connected=this;
+  StatusBarNotification[] active=getActiveNotifications();
+  if(active!=null)for(StatusBarNotification item:active)queueNotification(item,true);
+ }
+ public void onNotificationPosted(StatusBarNotification s){queueNotification(s,false);}
+ void queueNotification(StatusBarNotification s,boolean restore){
   if(s==null)return;
   String source;
   switch(s.getPackageName()){
@@ -31,11 +39,11 @@ public class Listener extends NotificationListenerService{
    case "com.gworks.oneapp.works": source="LINE WORKS"; break;
    default: return;
   }
-  worker.execute(()->receive(s,source));
+  worker.execute(()->receive(s,source,restore));
  }
  final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
- public void onDestroy(){worker.shutdown();super.onDestroy();}
- void receive(StatusBarNotification s,String source){
+ public void onDestroy(){if(connected==this)connected=null;worker.shutdown();super.onDestroy();}
+ void receive(StatusBarNotification s,String source,boolean restore){
   Notification n=s.getNotification();
   if(n==null||s.isOngoing()||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||Notification.CATEGORY_CALL.equals(n.category)||n.fullScreenIntent!=null)return;
   Bundle e=n.extras;if(e==null)return;
@@ -44,6 +52,7 @@ public class Listener extends NotificationListenerService{
   Parcelable[] batch=e.getParcelableArray(Notification.EXTRA_MESSAGES);
   // A re-post changes postTime even when it represents the same message.
   long eventTime=n.when>0?n.when:s.getPostTime();
+  String route=routeOf(s);
   boolean posted=false,handled=false;
   Set<Long> used=new HashSet<>();
   Map<String,Integer> occurrences=new HashMap<>();
@@ -56,28 +65,40 @@ public class Listener extends NotificationListenerService{
    if(ts<=0)ts=eventTime;
    String key=messageKey(s,label,sender.isEmpty()?label:sender,body,ts);
    int count=occurrences.containsKey(key)?occurrences.get(key)+1:1;occurrences.put(key,count);
-   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used);
+   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used,restore,route);
   }
   if(!handled){
    String body=str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));if(body.isEmpty())body=str(e.getCharSequence(Notification.EXTRA_TEXT));
    if(body.isEmpty())return;
    String key=messageKey(s,title,title,body,eventTime)+"#1";
-   posted=save(n.contentIntent,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used);
+   posted=save(n.contentIntent,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used,restore,route);
   }
   if(posted && getSharedPreferences("ui",0).getBoolean(source.equals("LINE")?"hide":"hideWorks",false) && s.isClearable())cancelNotification(s.getKey());
+ }
+ static String routeOf(StatusBarNotification s){
+  String shortcut=s.getNotification().getShortcutId();
+  return shortcut==null || shortcut.isEmpty()?null:new JSONArray().put(s.getPackageName()).put(s.getUid()).put(shortcut).toString();
  }
  private static String messageKey(StatusBarNotification notification,String label,String sender,String body,long time){
   return new JSONArray().put(notification.getKey()).put(label).put(sender).put(body).put(time).toString();
  }
- boolean save(PendingIntent target,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used){
+ boolean save(PendingIntent target,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used,boolean restore,String route){
   String label="【"+source+"】"+title;
-  long id=History.get(this).add(key,label,body,time,earlier,used);if(id==-1)return false;
+  History history=History.get(this);
+  long id=restore?-1:history.add(key,label,body,time,earlier,used);
+  boolean fresh=id>=0;
+  if(!fresh)id=history.idForToken(key);
+  if(id<0)return false;
+  String pkg=source.equals("LINE")?"jp.naver.line.android":"com.gworks.oneapp.works";
+  if(target!=null && !pkg.equals(target.getCreatorPackage()))target=null;
+  if(target!=null){
+   links.put(id,target);
+   if(route!=null)history.rememberRoute(id,route);
+  }
+  if(!fresh)return false;
   Avatar avatar=Avatar.read(this,senderIcon,"傳送者頭像");
   if(avatar==null)avatar=Avatar.read(this,largeIcon,"通知圖示");
   if(avatar!=null)avatar.store(this,id);
-  String pkg=source.equals("LINE")?"jp.naver.line.android":"com.gworks.oneapp.works";
-  if(target!=null && !pkg.equals(target.getCreatorPackage()))target=null;
-  if(target!=null)links.put(id,target);
   getSharedPreferences("ui",0).edit().putLong("last",id).apply();
   if(!ready(this))return false;
   PendingIntent open=target!=null?target:PendingIntent.getActivity(this,0,new Intent(this,Home.class),PendingIntent.FLAG_IMMUTABLE);
