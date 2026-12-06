@@ -593,10 +593,9 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
     TextView header=text((String)item,18,true);header.setPadding(0,dp(18),0,dp(6));return header;
    }
    String[] row=(String[])item;
-   boolean works=row[0].startsWith("【LINE WORKS】");
-   String source=works?"LINE WORKS":"LINE";
-   String prefix="【"+source+"】";
-   String name=row[0].startsWith(prefix)?row[0].substring(prefix.length()):row[0];
+   MessageDisplay display=new MessageDisplay(row[0],row[1],row[4],row[5]);
+   String source=display.source;
+   boolean works=source.equals("LINE WORKS");
    LinearLayout outer=new LinearLayout(Home.this);outer.setOrientation(1);
    LinearLayout line=new LinearLayout(Home.this);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(0,dp(14),0,dp(14));outer.addView(line);
    View strip=new View(Home.this);strip.setBackground(shape(works?0xff3691ff:0xffb4f44c,0,3));line.addView(strip,new LinearLayout.LayoutParams(dp(5),-1));
@@ -614,22 +613,16 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
     tagLabel+=separator+avatarLabel;
    }
    TextView tag=text(tagLabel,11,true);tag.setPadding(dp(7),dp(1),dp(7),dp(1));tag.setBackground(shape(Color.BLACK,0xff9c9ea2,5));top.addView(tag);
-   String room=row[5];
-   String message=row[1];
-   String sender=Avatar.groupSender(row[4],name);
-   if(!sender.isEmpty()){
-    if(room.isEmpty())room=name;
-    name=sender;
-    String senderPrefix=sender+"：";
-    if(message.startsWith(senderPrefix))message=message.substring(senderPrefix.length());
-   }
-   TextView roomName=text(room,12,false);roomName.setTextColor(0xffbfc2c6);
+   TextView roomName=text(display.room,12,false);roomName.setTextColor(0xffbfc2c6);
    roomName.setSingleLine(true);roomName.setEllipsize(android.text.TextUtils.TruncateAt.END);
    roomName.setPadding(dp(6),0,dp(6),0);
    top.addView(roomName,new LinearLayout.LayoutParams(0,-2,1));
    TextView time=text(clock.format(new Date(Long.parseLong(row[2]))),13,false);time.setTextColor(0xffc2c3c7);top.addView(time);
-   TextView title=text(name,19,true);title.setPadding(0,dp(4),0,0);main.addView(title);
-   TextView body=text(message,16,false);body.setTextColor(0xffdedee0);main.addView(body);
+   TextView title=text(display.speaker,19,true);title.setPadding(0,dp(4),0,0);main.addView(title);
+   TextView body=new HistoryBody(Home.this,display.body);
+   body.setEllipsize(android.text.TextUtils.TruncateAt.END);
+   body.setTextColor(0xffdedee0);
+   main.addView(body);
    TextView arrow=text("›",21,false);arrow.setTextColor(0xffaaacaf);line.addView(arrow);
    View divider=new View(Home.this);divider.setBackgroundColor(0xff303033);outer.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));return new SwipeRow(outer,id);
   }
