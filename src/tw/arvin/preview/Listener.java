@@ -45,6 +45,7 @@ public class Listener extends NotificationListenerService{
   // A re-post changes postTime even when it represents the same message.
   long eventTime=n.when>0?n.when:s.getPostTime();
   boolean posted=false,handled=false;
+  Set<Long> used=new HashSet<>();
   Map<String,Integer> occurrences=new HashMap<>();
   if(batch!=null)for(Parcelable p:batch){
    if(!(p instanceof Bundle))continue; Bundle b=(Bundle)p;
@@ -55,22 +56,22 @@ public class Listener extends NotificationListenerService{
    if(ts<=0)ts=eventTime;
    String key=messageKey(s,label,sender.isEmpty()?label:sender,body,ts);
    int count=occurrences.containsKey(key)?occurrences.get(key)+1:1;occurrences.put(key,count);
-   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null);
+   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used);
   }
   if(!handled){
    String body=str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));if(body.isEmpty())body=str(e.getCharSequence(Notification.EXTRA_TEXT));
    if(body.isEmpty())return;
    String key=messageKey(s,title,title,body,eventTime)+"#1";
-   posted=save(n.contentIntent,source,key,title,body,eventTime,null,n.getLargeIcon());
+   posted=save(n.contentIntent,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used);
   }
   if(posted && getSharedPreferences("ui",0).getBoolean(source.equals("LINE")?"hide":"hideWorks",false) && s.isClearable())cancelNotification(s.getKey());
  }
  private static String messageKey(StatusBarNotification notification,String label,String sender,String body,long time){
   return new JSONArray().put(notification.getKey()).put(label).put(sender).put(body).put(time).toString();
  }
- boolean save(PendingIntent target,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon){
+ boolean save(PendingIntent target,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used){
   String label="【"+source+"】"+title;
-  long id=History.get(this).add(key,label,body,time);if(id==-1)return false;
+  long id=History.get(this).add(key,label,body,time,earlier,used);if(id==-1)return false;
   Avatar avatar=Avatar.read(this,senderIcon,"傳送者頭像");
   if(avatar==null)avatar=Avatar.read(this,largeIcon,"通知圖示");
   if(avatar!=null)avatar.store(this,id);

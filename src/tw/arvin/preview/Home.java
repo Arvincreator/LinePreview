@@ -278,6 +278,9 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   action(box,"開啟 App 資訊",false,v->launch(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
   box=card(panel,"關於與更新");
   action(box,"檢查更新",false,v->Updates.manual(this));
+  if("1.7.10-test2".equals(testVersion())){
+   action(box,"預覽更新通知列（測試）",false,v->{home();renderUpdate("1.7.10-test2",true);});
+  }
   action(box,"免責聲明",false,v->readNotice("免責聲明",R.raw.disclaimer));
   action(box,"版權聲明",false,v->readNotice("版權聲明",R.raw.copyright_notice));
   action(box,"隱私權聲明",false,v->readNotice("隱私權聲明",R.raw.privacy));
@@ -411,15 +414,37 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   long delay=Updates.remaining(this);
   if(visible && delay>0)updateSlot.postDelayed(checkAfterDelay,delay);
  }
+ String testVersion(){
+  try{return Updates.installed(this);}catch(Exception ignored){return "";}
+ }
+ boolean demoBanner;
  void showUpdate(String tag){
-  if(java.util.Objects.equals(tag,bannerTag))return;
-  bannerTag=tag;homeSponsor=null;updateSlot.removeAllViews();
+  if(tag==null && demoBanner)return;
+  renderUpdate(tag,false);
+ }
+ void renderUpdate(String tag,boolean demo){
+  if(java.util.Objects.equals(tag,bannerTag) && demoBanner==demo)return;
+  demoBanner=demo;bannerTag=tag;homeSponsor=null;updateSlot.removeAllViews();
   if(tag==null){sponsorButton(updateSlot,true);return;}
   LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
   row.setPadding(dp(10),dp(4),dp(4),dp(4));row.setBackground(shape(0xff20251b,LIME,12));updateSlot.addView(row);
-  row.addView(text("有新版本 "+tag,15,true),new LinearLayout.LayoutParams(0,-2,1));
-  button(row,"更新",v->Updates.install(this,tag)).setTextColor(LIME);
-  button(row,"稍候",v->{Updates.snooze(this);showUpdate(null);armReminder();});
+  row.addView(text(demo?"更新提醒示範":"有新版本 "+tag,15,true),new LinearLayout.LayoutParams(0,-2,1));
+  button(row,"更新",v->{if(demo)Updates.message(this,"這是測試示範");else Updates.install(this,tag);}).setTextColor(LIME);
+  button(row,"稍候",v->{if(!demo)Updates.snooze(this);renderUpdate(null,false);armReminder();});
+  LinearLayout details=new LinearLayout(this);details.setOrientation(1);details.setPadding(dp(12),0,dp(12),dp(8));
+  details.setBackground(shape(0xff20251b,0,12));details.setVisibility(View.GONE);updateSlot.addView(details);
+  TextView notes=text(demo?"• 改善連續收到 LINE 訊息時，第一則預覽偶爾重複出現的問題。\n• 首頁更新提醒可展開查看本次更新內容及完整版本歷程。\n• 調整免責聲明的下載來源提醒。":"正在讀取更新內容…",15,false);
+  details.addView(notes);
+  action(details,"查看完整更新歷程 ↗",false,v->launch(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+Updates.REPO+"/blob/main/README.md#版本更新歷程"))));
+  Button expand=button(row,"⌄",v->{});expand.setContentDescription("展開更新內容");
+  expand.setOnClickListener(v->{
+   boolean open=details.getVisibility()!=View.VISIBLE;
+   details.setVisibility(open?View.VISIBLE:View.GONE);expand.setText(open?"⌃":"⌄");
+   expand.setContentDescription(open?"收合更新內容":"展開更新內容");
+   if(open && !demo && notes.getTag()==null){
+    notes.setTag(tag);Updates.loadNotes(this,tag,notes);
+   }
+  });
  }
  protected void onStart(){super.onStart();rotateSponsor();hintPlayed=false;visible=true;armReminder();Updates.foreground(this);}
  protected void onStop(){visible=false;list.removeCallbacks(introduceSwipe);stopHint();updateSlot.removeCallbacks(checkAfterDelay);super.onStop();}

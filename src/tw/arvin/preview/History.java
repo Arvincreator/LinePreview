@@ -6,8 +6,12 @@ import java.util.*;
 class History extends SQLiteOpenHelper {
  static History db;
  static synchronized History get(Context c){if(db==null) db=new History(c.getApplicationContext());return db;}
- private History(Context c){super(c,"preview.db",null,7);}
- public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER)");createAvatars(d);}
+ private History(Context c){super(c,"preview.db",null,8);}
+ public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER)");createAvatars(d);createAliases(d);}
+ private void createAliases(SQLiteDatabase d){
+  d.execSQL("CREATE TABLE IF NOT EXISTS aliases(token TEXT PRIMARY KEY,item INTEGER NOT NULL)");
+  d.execSQL("CREATE TRIGGER IF NOT EXISTS clear_alias AFTER DELETE ON items BEGIN DELETE FROM aliases WHERE item=OLD.id; END");
+ }
  private void createAvatars(SQLiteDatabase d){
   d.execSQL("CREATE TABLE IF NOT EXISTS avatars(id INTEGER PRIMARY KEY,label TEXT NOT NULL,image BLOB NOT NULL)");
   d.execSQL("CREATE TRIGGER IF NOT EXISTS clear_avatar AFTER DELETE ON items BEGIN DELETE FROM avatars WHERE id=OLD.id; END");
@@ -21,13 +25,41 @@ class History extends SQLiteOpenHelper {
    d.execSQL("UPDATE sqlite_sequence SET seq=MAX(seq,COALESCE((SELECT seq FROM sqlite_sequence WHERE name='items_test'),0)) WHERE name='items'");
    d.execSQL("DROP TABLE items_test");
   }
-  createAvatars(d);
+  createAvatars(d);createAliases(d);
  }
- long add(String token,String title,String body,long stamp){
-  ContentValues v=new ContentValues();v.put("token",token);v.put("title",title);v.put("body",body);v.put("stamp",stamp);
-  SQLiteDatabase d=getWritableDatabase();long id=d.insertWithOnConflict("items",null,v,SQLiteDatabase.CONFLICT_IGNORE);
-  if(id!=-1)d.execSQL("DELETE FROM items WHERE id <= (SELECT id FROM items ORDER BY id DESC LIMIT 1 OFFSET 300)");
-  return id;
+ // Match earlier entries in a cumulative notification one-to-one. Its last
+ // entry is new unless its exact token has already been recorded.
+ long add(String token,String title,String body,long stamp,boolean earlier,Set<Long> used){
+  SQLiteDatabase d=getWritableDatabase();
+  d.beginTransaction();
+  try{
+   long id=-1;
+   try(Cursor c=d.rawQuery("SELECT id FROM items WHERE token=? UNION ALL SELECT item FROM aliases WHERE token=? LIMIT 1",new String[]{token,token})){
+    if(c.moveToFirst())id=c.getLong(0);
+   }
+   if(id<0 && earlier){
+    String[] args={title,body,Long.toString(stamp-5000),Long.toString(stamp+5000),Long.toString(stamp)};
+    try(Cursor c=d.rawQuery("SELECT id FROM items WHERE title=? AND body=? AND stamp BETWEEN ? AND ? ORDER BY ABS(stamp-?),id",args)){
+     while(c.moveToNext()){
+      long candidate=c.getLong(0);
+      if(!used.contains(candidate)){
+       id=candidate;
+       d.execSQL("INSERT INTO aliases(token,item) VALUES(?,?)",new Object[]{token,id});
+       break;
+      }
+     }
+    }
+   }
+   boolean fresh=id<0;
+   if(fresh){
+    ContentValues v=new ContentValues();v.put("token",token);v.put("title",title);v.put("body",body);v.put("stamp",stamp);
+    id=d.insertOrThrow("items",null,v);
+    d.execSQL("DELETE FROM items WHERE id <= (SELECT id FROM items ORDER BY id DESC LIMIT 1 OFFSET 300)");
+   }
+   used.add(id);
+   d.setTransactionSuccessful();
+   return fresh?id:-1;
+  }finally{d.endTransaction();}
  }
  ArrayList<String[]> recent(){ArrayList<String[]> rows=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT title,body,stamp,id,token FROM items ORDER BY stamp DESC,id DESC",null)){while(c.moveToNext())rows.add(new String[]{c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4)});}return rows;}
  void remove(Set<Long> ids){

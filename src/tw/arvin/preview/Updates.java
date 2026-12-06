@@ -31,6 +31,33 @@ public class Updates extends JobService {
  static HttpURLConnection connection(String address)throws Exception{
   HttpURLConnection h=(HttpURLConnection)new URL(address).openConnection();h.setConnectTimeout(12000);h.setReadTimeout(20000);h.setRequestProperty("User-Agent","LinePreview-Android");return h;
  }
+ static void loadNotes(Home home,String tag,android.widget.TextView view){
+  queue.execute(()->{
+   String notes="";
+   try{
+    HttpURLConnection h=connection("https://raw.githubusercontent.com/"+REPO+"/"+tag+"/README.md");
+    try(BufferedReader reader=new BufferedReader(new InputStreamReader(h.getInputStream(),"UTF-8"))){
+     String line;boolean section=false;StringBuilder content=new StringBuilder();
+     while((line=reader.readLine())!=null){
+      if(line.startsWith("#")){
+       if(section)break;
+       section=line.trim().equals("### "+tag.substring(1));
+      }else if(section && !line.trim().isEmpty() && content.length()<1800){
+       if(content.length()>0)content.append("\n");
+       content.append(line.replaceFirst("^- ","• "));
+      }
+     }
+     notes=content.toString();
+    }finally{h.disconnect();}
+   }catch(Exception ignored){}
+   final String result=notes;
+   home.runOnUiThread(()->{
+    if(home.isDestroyed())return;
+    view.setText(result.isEmpty()?"暫時無法顯示本版說明，可點下方查看完整更新歷程。":result);
+    if(result.isEmpty())view.setTag(null);
+   });
+  });
+ }
  static long remaining(Context c){
   return c.getSharedPreferences("updates",0).getLong("snoozeUntil",0)-System.currentTimeMillis();
  }
