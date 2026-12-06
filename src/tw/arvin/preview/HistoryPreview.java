@@ -53,6 +53,17 @@ final class HistoryPreview {
   body.setTextIsSelectable(true);
   body.setLineSpacing(home.dp(3), 1);
   content.addView(body);
+  android.widget.ImageView thumbnail=new android.widget.ImageView(home);
+  thumbnail.setContentDescription("訊息附件縮圖");
+  thumbnail.setAdjustViewBounds(true);
+  thumbnail.setMaxHeight(home.dp(260));
+  thumbnail.setVisibility(View.GONE);
+  content.addView(thumbnail,new LinearLayout.LayoutParams(-1,-2));
+
+  TextView partialNotice = home.text("這則通知可能只顯示部分內容，請點『跳至對話』查看全文", 13, false);
+  partialNotice.setTextColor(0xffb8bac0);
+  partialNotice.setPadding(0, home.dp(8), 0, 0);
+  content.addView(partialNotice);
 
   LinearLayout actions = new LinearLayout(home);
   actions.setPadding(0, home.dp(16), 0, 0);
@@ -73,8 +84,21 @@ final class HistoryPreview {
   window.setLayout(Math.min(home.dp(480), home.root.getWidth() - home.dp(32)), -2);
   dialog.setCanceledOnTouchOutside(true);
   if(home.messageCard!=null)home.messageCard.dismiss();
-  home.messageCard=dialog;
-  dialog.setOnDismissListener(d->{if(home.messageCard==dialog)home.messageCard=null;});
+  home.messageCard=dialog;home.previewId=id;
+  home.updateCardBody=()->{
+   String[] latest=History.get(home).item(id);
+   if(latest==null){dialog.dismiss();return;}
+   if(thumbnail.getDrawable()==null){
+    android.graphics.Bitmap image=Attachment.load(home,id);
+    if(image!=null){thumbnail.setImageBitmap(image);thumbnail.setVisibility(View.VISIBLE);}
+   }
+   String value=new MessageDisplay(latest[0],latest[1],latest[4],latest[5]).body;
+   boolean possiblyPartial = "社群".equals(label) && value.codePointCount(0, value.length()) == 50;
+   partialNotice.setVisibility(possiblyPartial ? View.VISIBLE : View.GONE);
+   if(!value.contentEquals(body.getText()))body.setText(value);
+  };
+  home.updateCardBody.run();
+  dialog.setOnDismissListener(d->{if(home.messageCard==dialog){home.messageCard=null;home.previewId=-1;home.updateCardBody=null;}});
   dialog.show();
  }
 

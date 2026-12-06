@@ -10,6 +10,13 @@ public class Listener extends NotificationListenerService{
  static final String TAP_PREVIEW="notificationTapPreview";
  static final String CHANNEL="message_preview";
  static NotificationManager manager(Context c){return c.getSystemService(NotificationManager.class);}
+ static void clearPreviewNotifications(Context context){
+  NotificationManager notifications=manager(context);
+  for(StatusBarNotification item:notifications.getActiveNotifications()){
+   if(item.getTag()==null && CHANNEL.equals(item.getNotification().getChannelId()) && History.get(context).item(item.getId())==null)
+    notifications.cancel(item.getId());
+  }
+ }
  static boolean ready(Context c){
   NotificationManager m=manager(c);
   NotificationChannel ch=m.getNotificationChannel(CHANNEL);
@@ -27,7 +34,7 @@ public class Listener extends NotificationListenerService{
  static volatile Listener connected;
  @Override public void onListenerDisconnected(){if(connected==this)connected=null;super.onListenerDisconnected();}
  @Override public void onListenerConnected(){
-  super.onListenerConnected();connected=this;
+  super.onListenerConnected();connected=this;clearPreviewNotifications(this);
   StatusBarNotification[] active=getActiveNotifications();
   if(active!=null)for(StatusBarNotification item:active)queueNotification(item,true);
  }
@@ -45,6 +52,7 @@ public class Listener extends NotificationListenerService{
  final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
  public void onDestroy(){if(connected==this)connected=null;worker.shutdown();super.onDestroy();}
  void receive(StatusBarNotification s,String source,boolean restore){
+  if(!restore)getSharedPreferences("ui",0).edit().putLong("received"+source,System.currentTimeMillis()).apply();
   Notification n=s.getNotification();
   if(n==null||s.isOngoing()||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||Notification.CATEGORY_CALL.equals(n.category)||n.fullScreenIntent!=null)return;
   Bundle e=n.extras;if(e==null)return;
@@ -59,22 +67,53 @@ public class Listener extends NotificationListenerService{
   Map<String,Integer> occurrences=new HashMap<>();
   if(batch!=null)for(Parcelable p:batch){
    if(!(p instanceof Bundle))continue; Bundle b=(Bundle)p;
-   String body=str(b.getCharSequence("text"));if(body.isEmpty())continue;
+   String body=str(b.getCharSequence("text"));if(body.isEmpty() && b.get("uri")!=null && b.getString("type","").startsWith("image/"))body="傳送了圖片";
+   if(body.isEmpty())continue;
    Person person=b.getParcelable("sender_person");String sender=str(person==null?b.getCharSequence("sender"):person.getName());
+   {
+    body=extendedBody(body,str(e.getCharSequence(Notification.EXTRA_TEXT)),sender,batch,b);
+    body=extendedBody(body,str(e.getCharSequence(Notification.EXTRA_BIG_TEXT)),sender,batch,b);
+    body=extendFromLines(body,e,sender,batch,b);
+   }
    String label=room.isEmpty()?title:room;
    long ts=b.getLong("time",0);
    if(ts<=0)ts=eventTime;
    String key=messageKey(s,label,sender.isEmpty()?label:sender,body,ts);
    int count=occurrences.containsKey(key)?occurrences.get(key)+1:1;occurrences.put(key,count);
-   handled=true; previewAvailable=save(n,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used,restore,route,sender,body);
+   handled=true; previewAvailable=save(n,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used,restore,route,sender,body,b,batch.length==1);
   }
   if(!handled){
-   String body=str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));if(body.isEmpty())body=str(e.getCharSequence(Notification.EXTRA_TEXT));
+   String body=str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));body=NotificationBody.extend(body,str(e.getCharSequence(Notification.EXTRA_TEXT)),"");
+   if(!body.isEmpty())body=extendFromLines(body,e,title,new Parcelable[0],null);
+   if(body.isEmpty() && e.get(Notification.EXTRA_PICTURE) instanceof android.graphics.Bitmap)body="傳送了圖片";
    if(body.isEmpty())return;
    String key=messageKey(s,title,title,body,eventTime)+"#1";
-   previewAvailable=save(n,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used,restore,route,null,body);
+   previewAvailable=save(n,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used,restore,route,null,body,null,true);
   }
   if(previewAvailable && getSharedPreferences("ui",0).getBoolean(source.equals("LINE")?"hide":"hideWorks",false) && s.isClearable())cancelNotification(s.getKey());
+ }
+ private String extendFromLines(String body,Bundle extras,String sender,Parcelable[] batch,Bundle current){
+  CharSequence[] lines=extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+  if(lines==null)return body;
+  String found=body;
+  for(CharSequence line:lines){
+   String match=extendedBody(body,str(line),sender,batch,current);
+   if(match.equals(body))continue;
+   if(match.startsWith(found) || found.equals(body))found=match;
+   else if(!found.startsWith(match))return body;
+  }
+  return found;
+ }
+ private String extendedBody(String body,String candidate,String sender,Parcelable[] batch,Bundle current){
+  String result=NotificationBody.extend(body,candidate,sender);
+  if(result.equals(body))return body;
+  // Reject aggregate text and ambiguous prefixes shared by multiple entries.
+  for(Parcelable other:batch){
+   if(other==current || !(other instanceof Bundle))continue;
+   String text=str(((Bundle)other).getCharSequence("text"));
+   if(!text.isEmpty() && (result.contains(text) || !NotificationBody.extend(text,candidate,sender).equals(text)))return body;
+  }
+  return result;
  }
  static String routeOf(StatusBarNotification s){
   String shortcut=s.getNotification().getShortcutId();
@@ -96,7 +135,7 @@ public class Listener extends NotificationListenerService{
   }
   return false;
  }
- boolean save(Notification original,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used,boolean restore,String route,String sender,String message){
+ boolean save(Notification original,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used,boolean restore,String route,String sender,String message,Bundle entry,boolean single){
   PendingIntent target=original.contentIntent;
   String label="【"+source+"】"+title;
   History history=History.get(this);
@@ -104,7 +143,9 @@ public class Listener extends NotificationListenerService{
   String room=str(original.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
   String roomName=sub.isEmpty()||sub.equals(title)?room:sub;
   if(roomName.equals(title)||roomName.equals(source))roomName="";
-  long id=restore?-1:history.add(key,label,body,time,roomName,earlier,used);
+  List<Long> evicted=new ArrayList<>();
+  long id=restore?-1:history.add(key,label,body,time,roomName,earlier,used,entry==null?1:2,evicted);
+  for(long expired:evicted){links.remove(expired);manager(this).cancel((int)expired);}
   boolean fresh=id>=0;
   if(!fresh)id=history.idForToken(key);
   if(id<0)return false;
@@ -114,14 +155,16 @@ public class Listener extends NotificationListenerService{
    links.put(id,target);
    if(route!=null)history.rememberRoute(id,route);
   }
+  boolean thumbnailAdded=Attachment.capture(this,id,entry,original,single,pkg);
   if(!fresh){
+   if(thumbnailAdded)getSharedPreferences("ui",0).edit().putLong("historyRevision",SystemClock.elapsedRealtimeNanos()).apply();
    if(!roomName.isEmpty())history.fillRoomName(id,roomName);
    return !earlier && alreadyDelivered(id);
   }
   Avatar avatar=Avatar.read(this,senderIcon,"傳送者頭像");
   if(avatar==null)avatar=Avatar.read(this,largeIcon,"通知圖示");
   if(avatar!=null)avatar.store(this,id);
-  getSharedPreferences("ui",0).edit().putLong("last",id).apply();
+  getSharedPreferences("ui",0).edit().putLong("last",id).putLong("historyRevision",SystemClock.elapsedRealtimeNanos()).apply();
   if(!ready(this))return false;
   PendingIntent detail=PendingIntent.getActivity(this,(int)id,Preview.intent(this,id),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   boolean previewFirst=getSharedPreferences("ui",0).getBoolean(TAP_PREVIEW,false);
@@ -154,6 +197,6 @@ public class Listener extends NotificationListenerService{
   if(!sub.isEmpty()&&!sub.equals(title))builder.setSubText(sub);
   if(avatar!=null)builder.setLargeIcon(avatar.bitmap);
   Notification preview=builder.build();
-  try{manager(this).notify((int)id,preview);delivered.put(id,true);return true;}catch(SecurityException ignored){return false;}
+  try{manager(this).notify((int)id,preview);if(history.item(id)==null){manager(this).cancel((int)id);return false;}delivered.put(id,true);getSharedPreferences("ui",0).edit().putLong("posted"+source,System.currentTimeMillis()).apply();return true;}catch(SecurityException ignored){return false;}
  }
 }

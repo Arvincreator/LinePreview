@@ -6,8 +6,12 @@ import java.util.*;
 class History extends SQLiteOpenHelper {
  static History db;
  static synchronized History get(Context c){if(db==null) db=new History(c.getApplicationContext());return db;}
- private History(Context c){super(c,"preview.db",null,10);}
- public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER, roomName TEXT NOT NULL DEFAULT '')");createAvatars(d);createAliases(d);createRoutes(d);}
+ private History(Context c){super(c,"preview.db",null,13);}
+ public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER, roomName TEXT NOT NULL DEFAULT '', formats INTEGER NOT NULL DEFAULT 0)");createAttachments(d);createAvatars(d);createAliases(d);createRoutes(d);}
+ private void createAttachments(SQLiteDatabase d){
+  d.execSQL("CREATE TABLE IF NOT EXISTS attachments(id INTEGER PRIMARY KEY,image BLOB NOT NULL)");
+  d.execSQL("CREATE TRIGGER IF NOT EXISTS clear_attachment AFTER DELETE ON items BEGIN DELETE FROM attachments WHERE id=OLD.id; END");
+ }
  private void createRoutes(SQLiteDatabase d){
   d.execSQL("CREATE TABLE IF NOT EXISTS routes(id INTEGER PRIMARY KEY, route TEXT NOT NULL)");
   d.execSQL("CREATE TRIGGER IF NOT EXISTS clear_route AFTER DELETE ON items BEGIN DELETE FROM routes WHERE id=OLD.id; END");
@@ -51,10 +55,15 @@ class History extends SQLiteOpenHelper {
   }else if(oldVersion<10){
    d.execSQL("ALTER TABLE items ADD COLUMN roomName TEXT NOT NULL DEFAULT ''");
   }
-  createAvatars(d);createAliases(d);createRoutes(d);
+  if(oldVersion<11 && (oldVersion<3 || oldVersion>5))d.execSQL("ALTER TABLE items ADD COLUMN formats INTEGER NOT NULL DEFAULT 0");
+  if(oldVersion==12){
+   d.execSQL("DROP TRIGGER IF EXISTS clear_lengths");
+   d.execSQL("DROP TABLE IF EXISTS lengths");
+  }
+  createAttachments(d);createAvatars(d);createAliases(d);createRoutes(d);
  }
  // A LINE post can first contain a clipped message and then its full text.
- private boolean sameRevision(String oldToken,String newToken,long oldTime,long newTime){
+ private boolean sameRevision(String oldToken,String newToken,long oldTime,long newTime,boolean alternateFormat){
   try{
    int a=oldToken.lastIndexOf("]#"), b=newToken.lastIndexOf("]#");
    if(a<0 || b<0 || !oldToken.substring(a+1).equals(newToken.substring(b+1)))return false;
@@ -63,18 +72,13 @@ class History extends SQLiteOpenHelper {
    if(!old.getString(1).equals(next.getString(1)) || !old.getString(2).equals(next.getString(2)))return false;
    boolean samePost=old.getString(0).equals(next.getString(0));
    String first=old.getString(3),second=next.getString(3);
-   if(first.equals(second) && StickerRevision.matches(first,next.getString(2),samePost,oldTime,newTime))return true;
-   if(!samePost && (oldTime!=newTime || old.getString(1).equals(old.getString(2))))return false;
-   if(first.equals(second))return oldTime==newTime;
-   String shortText=first.length()<second.length()?first:second;
-   String longText=first.length()<second.length()?second:first;
-   shortText=shortText.replaceFirst("(?:…+|\\.{3})$","").trim();
-   return shortText.length()>=24 && longText.startsWith(shortText);
+   return MessageRevision.matches(first,second,next.getString(2),samePost,oldTime,newTime,
+      old.getString(1).equals(old.getString(2)),alternateFormat);
   }catch(org.json.JSONException ignored){return false;}
  }
  // Match earlier entries in a cumulative notification one-to-one. Its last
  // entry is new unless its exact token has already been recorded.
- long add(String token,String title,String body,long stamp,String roomName,boolean earlier,Set<Long> used){
+ long add(String token,String title,String body,long stamp,String roomName,boolean earlier,Set<Long> used,int format,List<Long> evicted){
   SQLiteDatabase d=getWritableDatabase();
   d.beginTransaction();
   try{
@@ -84,12 +88,12 @@ class History extends SQLiteOpenHelper {
    }
    boolean expanded=false;
    if(id<0){
-    String[] args={title,Long.toString(stamp-3000),Long.toString(stamp+3000)};
-    try(Cursor c=d.rawQuery("SELECT id,token,body,stamp,roomName FROM items WHERE title=? AND stamp BETWEEN ? AND ? ORDER BY id DESC",args)){
+    String[] args={title,Long.toString(stamp-120000),Long.toString(stamp+120000)};
+    try(Cursor c=d.rawQuery("SELECT id,token,body,stamp,roomName,formats FROM items WHERE title=? AND stamp BETWEEN ? AND ? ORDER BY id DESC",args)){
      while(c.moveToNext()){
       long candidate=c.getLong(0);
       if(used.contains(candidate) || (!roomName.isEmpty() && !c.getString(4).isEmpty() && !roomName.equals(c.getString(4))))continue;
-      if(!sameRevision(c.getString(1),token,c.getLong(3),stamp))continue;
+      if(!sameRevision(c.getString(1),token,c.getLong(3),stamp,c.getInt(5)!=0 && (c.getInt(5)&format)==0))continue;
       id=candidate;
       d.execSQL("INSERT INTO aliases(token,item) VALUES(?,?)",new Object[]{token,id});
       if(body.length()>c.getString(2).length()){
@@ -117,9 +121,14 @@ class History extends SQLiteOpenHelper {
    boolean fresh=id<0;
    if(fresh){
     ContentValues v=new ContentValues();v.put("token",token);v.put("title",title);v.put("body",body);v.put("stamp",stamp);v.put("roomName",roomName);
+    v.put("formats",format);
     id=d.insertOrThrow("items",null,v);
-    d.execSQL("DELETE FROM items WHERE id <= (SELECT id FROM items ORDER BY id DESC LIMIT 1 OFFSET 300)");
+    try(Cursor expired=d.rawQuery("SELECT id FROM items ORDER BY id DESC LIMIT -1 OFFSET 300",null)){
+     while(expired.moveToNext())evicted.add(expired.getLong(0));
+    }
+    for(long expired:evicted)d.delete("items","id=?",new String[]{Long.toString(expired)});
    }
+   if(!fresh)d.execSQL("UPDATE items SET formats=formats | ? WHERE id=?",new Object[]{format,id});
    used.add(id);
    d.setTransactionSuccessful();
    return fresh||expanded?id:-1;

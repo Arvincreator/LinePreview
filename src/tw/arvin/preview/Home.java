@@ -120,7 +120,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  heading.setAutoSizeTextTypeUniformWithConfiguration(14,30,1,android.util.TypedValue.COMPLEX_UNIT_SP);
  searchButton=button(bar,"搜尋",v->toggleSearch());
  selectButton=button(bar,"選取",v->setSelecting(!selecting));
- clearButton=button(bar,"清除",v->{if(selecting){confirmSelected();return;}new AlertDialog.Builder(this).setMessage("清除本機所有預覽紀錄與預覽通知？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{Listener.links.evictAll();History.get(this).clear();Listener.manager(this).cancelAll();refresh();}).show();});
+ clearButton=button(bar,"清除",v->{if(selecting){confirmSelected();return;}new AlertDialog.Builder(this).setMessage("清除本機所有預覽紀錄與預覽通知？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{Listener.links.evictAll();History.get(this).clear();Listener.clearPreviewNotifications(this);refresh();}).show();});
  Button gear=button(bar,"⚙",v->showSettings());gear.setContentDescription("通知設定");gear.setTextSize(24);
  if(state!=null && state.containsKey("coffeeIndex")){coffeeIndex=state.getInt("coffeeIndex");restoreCoffee=true;}
  searchField=new EditText(this);
@@ -177,7 +177,16 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
    if(ids!=null)for(long id:ids)selected.add(id);
    updateSelection();
   }
+  boolean notificationPreview=SHOW_PREVIEW.equals(getIntent().getAction());
   Updates.start(this);updateIntent(getIntent());
+  if(!notificationPreview && state!=null && state.containsKey("previewId")){
+   long id=state.getLong("previewId");
+   root.post(()->{
+    if(isDestroyed() || isFinishing())return;
+    String[] row=History.get(this).item(id);
+    if(row!=null)HistoryPreview.show(this,row,id);
+   });
+  }
   int pending=prefs.getInt("guideStep",-1);
   if(state!=null && state.getBoolean("panel")){
    replay=state.getBoolean("replay");int saved=state.getInt("step",-1);
@@ -205,6 +214,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   }
  }
  protected void onSaveInstanceState(Bundle out){
+  if(messageCard!=null && messageCard.isShowing())out.putLong("previewId",previewId);
   out.putBoolean("searching",searching);out.putString("query",searchField.getText().toString());
   long[] ids=new long[selected.size()];int n=0;for(long id:selected)ids[n++]=id;
   out.putLongArray("selected",ids);out.putBoolean("selecting",selecting);
@@ -238,6 +248,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  void permissions(LinearLayout panel){
   LinearLayout box=card(panel,"通知存取權");
   accessStatus=text("",14,true);box.addView(accessStatus);note(box,"允許讀取 LINE 與 LINE WORKS 的新通知，才能建立逐則預覽。");
+  diagnostics=text("",14,false);box.addView(diagnostics);
   action(box,"設定通知存取權",false,v->launch(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
   box=card(panel,"預覽通知");
   notifyStatus=text("",14,true);box.addView(notifyStatus);note(box,"在手機通知列顯示每一則預覽。");
@@ -269,6 +280,9 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  }
  protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);updateIntent(i);}
  Dialog messageCard;
+ long previewId=-1;
+ TextView diagnostics;
+ Runnable updateCardBody;
  static final String SHOW_PREVIEW="tw.arvin.preview.SHOW_PREVIEW";
  static final String SHOW_HISTORY="tw.arvin.preview.SHOW_HISTORY";
  void updateIntent(Intent i){
@@ -466,12 +480,18 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  }
  protected void onStart(){super.onStart();rotateSponsor();hintPlayed=false;visible=true;armReminder();Updates.foreground(this);}
  protected void onStop(){visible=false;list.removeCallbacks(introduceSwipe);stopHint();updateSlot.removeCallbacks(checkAfterDelay);super.onStop();}
- protected void onResume(){super.onResume();prefs.registerOnSharedPreferenceChangeListener(this);refresh();}
+ protected void onResume(){super.onResume();prefs.registerOnSharedPreferenceChangeListener(this);refresh();if(updateCardBody!=null)updateCardBody.run();}
  protected void onPause(){prefs.unregisterOnSharedPreferenceChangeListener(this);super.onPause();}
  public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);refresh();}
- public void onSharedPreferenceChanged(SharedPreferences s,String k){if("last".equals(k))refresh();}
+ public void onSharedPreferenceChanged(SharedPreferences s,String k){if(k.startsWith("received") || k.startsWith("posted"))updatePermissions();if("historyRevision".equals(k)){refresh();if(updateCardBody!=null)updateCardBody.run();}}
+ String lastEvent(String key){
+  long at=prefs.getLong(key,0);
+  return at==0?"尚無紀錄":new SimpleDateFormat("MM/dd HH:mm:ss",Locale.TAIWAN).format(new Date(at));
+ }
  void updatePermissions(){
   if(accessStatus==null || notifyStatus==null)return;
+  diagnostics.setText("LINE　最近收到 "+lastEvent("receivedLINE")+"　最近發出預覽 "+lastEvent("postedLINE")
+    +"\nLINE WORKS　最近收到 "+lastEvent("receivedLINE WORKS")+"　最近發出預覽 "+lastEvent("postedLINE WORKS"));
   status(accessStatus,Listener.manager(this).isNotificationListenerAccessGranted(new ComponentName(this,Listener.class)));
   boolean enabled=Listener.ready(this);
   status(notifyStatus,enabled);
