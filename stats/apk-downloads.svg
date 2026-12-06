@@ -6,16 +6,16 @@
 <path d="M78 205.0 H704" stroke="#3d5059"/>
 <text x="68" y="210.0" text-anchor="end">0</text>
 <path d="M78 168.0 H704" stroke="#3d5059"/>
-<text x="68" y="173.0" text-anchor="end">300</text>
+<text x="68" y="173.0" text-anchor="end">400</text>
 <path d="M78 131.0 H704" stroke="#3d5059"/>
-<text x="68" y="136.0" text-anchor="end">600</text>
+<text x="68" y="136.0" text-anchor="end">800</text>
 <path d="M78 94.0 H704" stroke="#3d5059"/>
-<text x="68" y="99.0" text-anchor="end">900</text>
+<text x="68" y="99.0" text-anchor="end">1,200</text>
 <path d="M78 57.0 H704" stroke="#3d5059"/>
-<text x="68" y="62.0" text-anchor="end">1,200</text>
-<polyline points="78.00,109.05 704.00,73.16" fill="none" stroke="#69ddc5" stroke-width="3"/>
+<text x="68" y="62.0" text-anchor="end">1,600</text>
+<polyline points="78.00,133.03 391.00,106.12 704.00,84.66" fill="none" stroke="#69ddc5" stroke-width="3"/>
 <text x="78.0" y="230" text-anchor="middle">2026-12-05</text>
-<text x="704.0" y="230" text-anchor="middle">2026-12-06</text>
-<circle cx="704.0" cy="73.15666666666667" r="5" fill="#69ddc5"/>
-<text x="704.0" y="62.156666666666666" text-anchor="middle">1,069</text>
+<text x="704.0" y="230" text-anchor="middle">2026-12-07</text>
+<circle cx="704.0" cy="84.6575" r="5" fill="#69ddc5"/>
+<text x="704.0" y="73.6575" text-anchor="middle">1,301</text>
 <text x="391" y="256" text-anchor="middle">日期（台灣時間）</text></g></svg>
