@@ -140,13 +140,21 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  updateSlot=new LinearLayout(this);updateSlot.setOrientation(1);root.addView(updateSlot);
  sponsorButton(updateSlot,true);
  list=new HistoryList();list.setDivider(null);root.addView(list);
- list.setOnItemLongClickListener((parent,view,position,itemId)->{Object item=parent.getItemAtPosition(position);if(!(item instanceof String[]))return false;if(selecting)return true;((HistoryList)list).ignoreSwipe();startActivity(Preview.intent(this,Long.parseLong(((String[])item)[3])));return true;});
+ list.setOnItemLongClickListener((parent,view,position,itemId)->{
+  Object item=parent.getItemAtPosition(position);
+  if(!(item instanceof String[]))return false;
+  if(!selecting){
+   ((HistoryList)list).ignoreSwipe();
+   openHistoryItem((String[])item,true);
+  }
+  return true;
+ });
  list.setOnItemClickListener((parent,view,position,itemId)->{
   Object item=parent.getItemAtPosition(position);
   if(item instanceof String[]){
    String[] row=(String[])item;
    if(selecting){long id=Long.parseLong(row[3]);if(!selected.remove(id))selected.add(id);updateSelection();feed.notifyDataSetChanged();}
-   else openChat(row);
+   else openHistoryItem(row,false);
   }
  });
   if(!prefs.contains("guideStep"))prefs.edit().putBoolean("swipeTourSeen",true).apply();
@@ -260,7 +268,10 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   sw.setChecked(prefs.getBoolean(key,false));box.addView(sw);sw.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(key,on).apply());
  }
  protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);updateIntent(i);}
- void updateIntent(Intent i){if("tw.arvin.preview.CHECK_UPDATE".equals(i.getAction())){i.setAction(null);Updates.manual(this);}}
+ static final String SHOW_HISTORY="tw.arvin.preview.SHOW_HISTORY";
+ void updateIntent(Intent i){
+  if(SHOW_HISTORY.equals(i.getAction())){i.setAction(null);home();return;}
+  if("tw.arvin.preview.CHECK_UPDATE".equals(i.getAction())){i.setAction(null);Updates.manual(this);}}
  void readNotice(String title,int resource){
   try(java.util.Scanner scanner=new java.util.Scanner(getResources().openRawResource(resource),"UTF-8")){
    String content=scanner.useDelimiter("\\A").next();
@@ -268,10 +279,24 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   }
  }
  static final String UPDATE_NOTICE="更新後，通知紀錄仍會保留，可繼續查看全文。App 重新啟動時會清除暫存在記憶體中的連結，因此部分舊紀錄可能無法再開啟原本的 LINE 或 LINE WORKS 聊天室。這是正常現象。";
+ void openHistoryItem(String[] row,boolean longPress){
+  boolean previewOnTap=prefs.getBoolean(Listener.TAP_PREVIEW,false);
+  boolean showPreview=longPress ? !previewOnTap : previewOnTap;
+  long id=Long.parseLong(row[3]);
+  if(showPreview)startActivity(Preview.intent(this,id));
+  else Chat.open(this,id,row[0]);
+ }
  void showSettings(){
   step=-1;replay=false;LinearLayout panel=page("通知設定");
   permissions(panel);
-  LinearLayout box=card(panel,"隱藏原通知");
+  LinearLayout box=card(panel,"點選通知時");
+  note(box,"短按首頁紀錄或搜尋結果，會執行你選的動作，長按則執行另一個動作。首頁立即生效，手機通知列從下一則新通知起套用。");
+  RadioGroup modes=new RadioGroup(this);box.addView(modes);
+  RadioButton preview=new RadioButton(this);preview.setId(View.generateViewId());preview.setText("先看訊息預覽");modes.addView(preview);
+  RadioButton chat=new RadioButton(this);chat.setId(View.generateViewId());chat.setText("直接開啟原聊天室");modes.addView(chat);
+  modes.check(prefs.getBoolean(Listener.TAP_PREVIEW,false)?preview.getId():chat.getId());
+  modes.setOnCheckedChangeListener((group,id)->prefs.edit().putBoolean(Listener.TAP_PREVIEW,id==preview.getId()).apply());
+  box=card(panel,"隱藏原通知");
   note(box,"開啟後會收起原通知，桌面圖示的數字也可能消失。想保留 LINE 的角標，請關閉下方的 LINE 開關。");
   toggle(box,"LINE","hide",LIME);toggle(box,"LINE WORKS","hideWorks",BLUE);
   box=card(panel,"使用說明");action(box,"重看使用導覽",false,v->{replay=true;showGuide(0);});
@@ -364,8 +389,8 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   else{
    LinearLayout box=card(panel,"試收第一則訊息");
    note(box,"在 LINE 或 LINE WORKS 開啟通知及訊息內容預覽，回到手機主畫面，再請朋友傳一則新訊息。");
-   box=card(panel,"長按預覽，點一下進聊天室");
-   note(box,"長按首頁訊息，或展開通知後按「預覽」，即可閱讀通知所含的完整文字。點一下訊息可開啟原聊天室。想保留桌面角標，請保留原通知。");
+   box=card(panel,"預覽訊息與開啟聊天室");
+   note(box,(prefs.getBoolean(Listener.TAP_PREVIEW,false)?"短按首頁訊息查看預覽，長按開啟原聊天室。":"短按首頁訊息開啟原聊天室，長按查看預覽。")+"也可以展開手機通知後按「預覽」閱讀全文。");
   }
   action(panel,index==2?(replay?"回到設定":"開始使用"):"下一步",true,v->{if(index==2)finishGuide();else showGuide(index+1);});
   if(index>0)action(panel,"上一步",false,v->showGuide(index-1));
@@ -382,49 +407,6 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   if(tour!=null){finishTour();return;}
   if(overlay==null){if(selecting)setSelecting(false);else if(searching)toggleSearch();else super.onBackPressed();return;}
   if(step>0)showGuide(step-1);else if(step==0)finishGuide();else home();
- }
- private void openChat(String[] row){
-  long id=Long.parseLong(row[3]);
-  String pkg=row[0].startsWith("【LINE WORKS】")?"com.gworks.oneapp.works":"jp.naver.line.android";
-  java.util.Map<Long,PendingIntent> active=new java.util.HashMap<>();
-  for(android.service.notification.StatusBarNotification item:Listener.manager(this).getActiveNotifications()){
-   if(item.getTag()==null && Listener.CHANNEL.equals(item.getNotification().getChannelId()))
-    active.put((long)item.getId(),item.getNotification().contentIntent);
-  }
-  History history=History.get(this);
-  java.util.LinkedHashSet<PendingIntent> targets=new java.util.LinkedHashSet<>();
-  for(long candidate:history.sameConversation(id)){
-   targets.add(Listener.links.get(candidate));targets.add(active.get(candidate));
-  }
-  String route=history.routeFor(id);
-  Listener listener=Listener.connected;
-  if(listener!=null){
-   try{
-    android.service.notification.StatusBarNotification[] originals=listener.getActiveNotifications();
-    if(originals!=null){
-     for(android.service.notification.StatusBarNotification item:originals){
-      Notification n=item.getNotification();
-      if(!pkg.equals(item.getPackageName()) || n==null || (n.flags&Notification.FLAG_GROUP_SUMMARY)!=0)continue;
-      if(route!=null && route.equals(Listener.routeOf(item)))targets.add(n.contentIntent);
-     }
-    }
-   }catch(SecurityException ignored){/* Original notifications are unavailable. */}
-  }
-  for(PendingIntent target:targets){
-    if(target==null || !pkg.equals(target.getCreatorPackage()))continue;
-    try{
-     ActivityOptions opts=ActivityOptions.makeBasic();
-     if(Build.VERSION.SDK_INT>=34)opts.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
-     target.send(this,0,null,null,null,null,opts.toBundle());
-     return;
-    }catch(PendingIntent.CanceledException | SecurityException ignored){/* Try the next available link. */}
-  }
-  String name=pkg.equals("jp.naver.line.android")?"LINE":"LINE WORKS";
-  new AlertDialog.Builder(this).setTitle("無法開啟原聊天室").setMessage("這筆通知紀錄仍可長按查看全文。更新後，或原通知的連結失效時，可能無法再直接開啟原聊天室。")
-   .setNegativeButton("留在預覽",null).setPositiveButton("開啟 "+name,(dialog,which)->{
-    Intent app=getPackageManager().getLaunchIntentForPackage(pkg);
-    if(app!=null)launch(app);else Toast.makeText(this,"無法開啟 "+name,Toast.LENGTH_SHORT).show();
-   }).show();
  }
  boolean visible;
  LinearLayout updateSlot;
@@ -583,7 +565,8 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   String query=searching?searchField.getText().toString().trim().toLowerCase(Locale.ROOT):"";
   for(String[] row:History.get(this).recent()){
    if(!query.isEmpty() && !row[0].toLowerCase(Locale.ROOT).contains(query)
-       && !row[1].toLowerCase(Locale.ROOT).contains(query))continue;
+       && !row[1].toLowerCase(Locale.ROOT).contains(query)
+       && !row[5].toLowerCase(Locale.ROOT).contains(query))continue;
    if(selecting)live.add(Long.parseLong(row[3]));
    String date=day.format(new Date(Long.parseLong(row[2])));
    if(!last.equals(date)){entries.add(today.equals(date)?"今天":date);last=date;}
@@ -631,10 +614,22 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
     tagLabel+=separator+avatarLabel;
    }
    TextView tag=text(tagLabel,11,true);tag.setPadding(dp(7),dp(1),dp(7),dp(1));tag.setBackground(shape(Color.BLACK,0xff9c9ea2,5));top.addView(tag);
-   top.addView(new View(Home.this),new LinearLayout.LayoutParams(0,1,1));
+   String room=row[5];
+   String message=row[1];
+   String sender=Avatar.groupSender(row[4],name);
+   if(!sender.isEmpty()){
+    if(room.isEmpty())room=name;
+    name=sender;
+    String senderPrefix=sender+"：";
+    if(message.startsWith(senderPrefix))message=message.substring(senderPrefix.length());
+   }
+   TextView roomName=text(room,12,false);roomName.setTextColor(0xffbfc2c6);
+   roomName.setSingleLine(true);roomName.setEllipsize(android.text.TextUtils.TruncateAt.END);
+   roomName.setPadding(dp(6),0,dp(6),0);
+   top.addView(roomName,new LinearLayout.LayoutParams(0,-2,1));
    TextView time=text(clock.format(new Date(Long.parseLong(row[2]))),13,false);time.setTextColor(0xffc2c3c7);top.addView(time);
    TextView title=text(name,19,true);title.setPadding(0,dp(4),0,0);main.addView(title);
-   TextView body=text(row[1],16,false);body.setTextColor(0xffdedee0);main.addView(body);
+   TextView body=text(message,16,false);body.setTextColor(0xffdedee0);main.addView(body);
    TextView arrow=text("›",21,false);arrow.setTextColor(0xffaaacaf);line.addView(arrow);
    View divider=new View(Home.this);divider.setBackgroundColor(0xff303033);outer.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));return new SwipeRow(outer,id);
   }

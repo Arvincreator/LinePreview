@@ -15,9 +15,17 @@ public class Preview extends Activity {
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xff101216);
   int padding=Math.round(20*getResources().getDisplayMetrics().density);
   root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(padding+i.getSystemWindowInsetLeft(),padding+i.getSystemWindowInsetTop(),padding+i.getSystemWindowInsetRight(),padding+i.getSystemWindowInsetBottom());return i;});setContentView(root);
-  LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);root.addView(top);
-  TextView heading=new TextView(this);heading.setText("訊息預覽");heading.setTextSize(24);top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-  Button close=new Button(this);close.setText("關閉");close.setOnClickListener(v->finish());top.addView(close);
+  TextView heading=new TextView(this);heading.setText("訊息預覽");heading.setTextSize(24);root.addView(heading);
+  LinearLayout actions=new LinearLayout(this);root.addView(actions);
+  Button back=new Button(this);back.setText("返回通知紀錄");
+  back.setOnClickListener(v->{
+   Intent history=new Intent(this,Home.class).setAction(Home.SHOW_HISTORY);
+   history.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+   startActivity(history);finish();
+  });
+  actions.addView(back,new LinearLayout.LayoutParams(0,-2,1));
+  Button chat=new Button(this);chat.setText("跳至對話");chat.setEnabled(false);
+  actions.addView(chat,new LinearLayout.LayoutParams(0,-2,1));
   ScrollView scroll=new ScrollView(this);root.addView(scroll);LinearLayout content=new LinearLayout(this);content.setOrientation(1);scroll.addView(content);
   try(Cursor row=History.get(this).getReadableDatabase().rawQuery("SELECT title,body,token FROM items WHERE id=?",new String[]{Long.toString(id)})){
    if(!row.moveToFirst()){line(content,"這則預覽已清除或超過保存上限。",17,0xffeeeeee);return;}
@@ -25,6 +33,7 @@ public class Preview extends Activity {
    String label=Avatar.show(this,identity,id,row.getString(0),row.getString(2));
    if(!label.isEmpty())line(identity,"  "+label,15,0xffdedee0);
    String title=row.getString(0);line(content,title,20,title.startsWith("【LINE WORKS】")?0xff80b7ff:0xffb4f44c);
+   chat.setEnabled(true);chat.setOnClickListener(v->Chat.open(this,id,title));
    line(content,row.getString(1),18,0xffeeeeee).setTextIsSelectable(true);
 
   }

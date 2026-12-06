@@ -7,6 +7,7 @@ import java.util.*;
 import org.json.JSONArray;
 
 public class Listener extends NotificationListenerService{
+ static final String TAP_PREVIEW="notificationTapPreview";
  static final String CHANNEL="message_preview";
  static NotificationManager manager(Context c){return c.getSystemService(NotificationManager.class);}
  static boolean ready(Context c){
@@ -65,13 +66,13 @@ public class Listener extends NotificationListenerService{
    if(ts<=0)ts=eventTime;
    String key=messageKey(s,label,sender.isEmpty()?label:sender,body,ts);
    int count=occurrences.containsKey(key)?occurrences.get(key)+1:1;occurrences.put(key,count);
-   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used,restore,route);
+   handled=true; posted|=save(n,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used,restore,route,sender,body);
   }
   if(!handled){
    String body=str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));if(body.isEmpty())body=str(e.getCharSequence(Notification.EXTRA_TEXT));
    if(body.isEmpty())return;
    String key=messageKey(s,title,title,body,eventTime)+"#1";
-   posted=save(n.contentIntent,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used,restore,route);
+   posted=save(n,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used,restore,route,null,body);
   }
   if(posted && getSharedPreferences("ui",0).getBoolean(source.equals("LINE")?"hide":"hideWorks",false) && s.isClearable())cancelNotification(s.getKey());
  }
@@ -82,10 +83,15 @@ public class Listener extends NotificationListenerService{
  private static String messageKey(StatusBarNotification notification,String label,String sender,String body,long time){
   return new JSONArray().put(notification.getKey()).put(label).put(sender).put(body).put(time).toString();
  }
- boolean save(PendingIntent target,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used,boolean restore,String route){
+ boolean save(Notification original,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used,boolean restore,String route,String sender,String message){
+  PendingIntent target=original.contentIntent;
   String label="【"+source+"】"+title;
   History history=History.get(this);
-  long id=restore?-1:history.add(key,label,body,time,earlier,used);
+  String sub=str(original.extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
+  String room=str(original.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
+  String roomName=sub.isEmpty()||sub.equals(title)?room:sub;
+  if(roomName.equals(title)||roomName.equals(source))roomName="";
+  long id=restore?-1:history.add(key,label,body,time,roomName,earlier,used);
   boolean fresh=id>=0;
   if(!fresh)id=history.idForToken(key);
   if(id<0)return false;
@@ -95,15 +101,38 @@ public class Listener extends NotificationListenerService{
    links.put(id,target);
    if(route!=null)history.rememberRoute(id,route);
   }
-  if(!fresh)return false;
+  if(!fresh){
+   if(!roomName.isEmpty())history.fillRoomName(id,roomName);
+   return false;
+  }
   Avatar avatar=Avatar.read(this,senderIcon,"傳送者頭像");
   if(avatar==null)avatar=Avatar.read(this,largeIcon,"通知圖示");
   if(avatar!=null)avatar.store(this,id);
   getSharedPreferences("ui",0).edit().putLong("last",id).apply();
   if(!ready(this))return false;
-  PendingIntent open=target!=null?target:PendingIntent.getActivity(this,0,new Intent(this,Home.class),PendingIntent.FLAG_IMMUTABLE);
   PendingIntent detail=PendingIntent.getActivity(this,(int)id,Preview.intent(this,id),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-  Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.bubble).setContentTitle(label).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setWhen(time).setShowWhen(true).setVisibility(Notification.VISIBILITY_PRIVATE).addAction(new Notification.Action.Builder(null,"預覽",detail).build()).setContentIntent(open).setAutoCancel(true);
+  boolean previewFirst=getSharedPreferences("ui",0).getBoolean(TAP_PREVIEW,false);
+  PendingIntent open=previewFirst || target==null ? detail : target;
+  Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.bubble).setWhen(time).setShowWhen(true).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true);
+  builder.addAction(new Notification.Action.Builder(null,"預覽",detail).build());
+  if(previewFirst && target!=null)
+   builder.addAction(new Notification.Action.Builder(null,"開啟 "+source+" 對話",target).build());
+  if(sender!=null){
+   String name=sender.isEmpty()?title:sender;
+   if(name.isEmpty())name=source;
+   Person.Builder author=new Person.Builder().setName(name);
+   if(avatar!=null)author.setIcon(android.graphics.drawable.Icon.createWithBitmap(avatar.bitmap));
+   Notification.MessagingStyle style=new Notification.MessagingStyle(new Person.Builder().setName("我").build());
+   boolean group=original.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION,!room.isEmpty()&&!room.equals(name));
+   style.setGroupConversation(group);
+   if(group&&!room.isEmpty())style.setConversationTitle(room);
+   style.addMessage(message,time,author.build());
+   builder.setStyle(style);
+  }else{
+   builder.setContentTitle(title).setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message));
+   if(sub.isEmpty())sub=room;
+  }
+  if(!sub.isEmpty()&&!sub.equals(title))builder.setSubText(sub);
   if(avatar!=null)builder.setLargeIcon(avatar.bitmap);
   Notification preview=builder.build();
   try{manager(this).notify((int)id,preview);return true;}catch(SecurityException ignored){return false;}
