@@ -12,6 +12,9 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class Home extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
+ EditText searchField;
+ Button searchButton;
+ boolean searching;
  LinearLayout root; ListView list; SharedPreferences prefs;
  int ink=0xfff6f6f5,accent=0xffe0e1e2;
  boolean hintPlayed;
@@ -26,7 +29,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   if(hint!=null){hint.animate().cancel();hint.setTranslationX(0);hint=null;}
  }
  void introduceSwipe(){
-  if(!visible || overlay!=null || selecting || tour!=null || isFinishing())return;
+  if(!visible || overlay!=null || selecting || searching || tour!=null || isFinishing())return;
   if(!prefs.getBoolean("swipeTourSeen",false)){showTour(false);return;}
   SwipeRow row=firstMessage();
   if(row==null || hintPlayed || !android.animation.ValueAnimator.areAnimatorsEnabled())return;
@@ -113,10 +116,27 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(18)+i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),dp(18)+i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});setContentView(root);
  LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(0,dp(14),0,dp(8));root.addView(bar);
  heading=text("訊息預覽",30,true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+ heading.setSingleLine(true);
+ heading.setAutoSizeTextTypeUniformWithConfiguration(14,30,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+ searchButton=button(bar,"搜尋",v->toggleSearch());
  selectButton=button(bar,"選取",v->setSelecting(!selecting));
  clearButton=button(bar,"清除",v->{if(selecting){confirmSelected();return;}new AlertDialog.Builder(this).setMessage("清除本機所有預覽紀錄與預覽通知？").setNegativeButton("取消",null).setPositiveButton("清除",(d,w)->{Listener.links.evictAll();History.get(this).clear();Listener.manager(this).cancelAll();refresh();}).show();});
  Button gear=button(bar,"⚙",v->showSettings());gear.setContentDescription("通知設定");gear.setTextSize(24);
  if(state!=null && state.containsKey("coffeeIndex")){coffeeIndex=state.getInt("coffeeIndex");restoreCoffee=true;}
+ searchField=new EditText(this);
+ searchField.setSingleLine(true);searchField.setTextColor(ink);searchField.setHintTextColor(0xffaaaaaa);
+ searchField.setHint("搜尋名稱或訊息內容");searchField.setContentDescription("搜尋通知關鍵字");
+ searchField.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+ searching=state!=null && state.getBoolean("searching");
+ if(searching)searchField.setText(state.getString("query",""));
+ root.addView(searchField);updateSearchControls();
+ searchField.addTextChangedListener(new android.text.TextWatcher(){
+  public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+  public void onTextChanged(CharSequence s,int start,int before,int count){
+   if(list!=null){refresh();list.setSelection(0);}
+  }
+  public void afterTextChanged(android.text.Editable text){}
+ });
  updateSlot=new LinearLayout(this);updateSlot.setOrientation(1);root.addView(updateSlot);
  sponsorButton(updateSlot,true);
  list=new HistoryList();list.setDivider(null);root.addView(list);
@@ -161,7 +181,23 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  int step=-1;
  boolean replay;
  static final int LIME=0xffb4f44c, BLUE=0xff80b7ff;
+ void updateSearchControls(){
+  searchField.setVisibility(searching?View.VISIBLE:View.GONE);
+  searchButton.setText(searching?"收合":"搜尋");
+ }
+ void toggleSearch(){
+  searching=!searching;
+  updateSearchControls();
+  android.view.inputmethod.InputMethodManager keyboard=getSystemService(android.view.inputmethod.InputMethodManager.class);
+  if(searching){
+   stopHint();searchField.requestFocus();keyboard.showSoftInput(searchField,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+  }else{
+   keyboard.hideSoftInputFromWindow(searchField.getWindowToken(),0);
+   searchField.setText("");searchField.clearFocus();
+  }
+ }
  protected void onSaveInstanceState(Bundle out){
+  out.putBoolean("searching",searching);out.putString("query",searchField.getText().toString());
   long[] ids=new long[selected.size()];int n=0;for(long id:selected)ids[n++]=id;
   out.putLongArray("selected",ids);out.putBoolean("selecting",selecting);
   super.onSaveInstanceState(out);out.putInt("coffeeIndex",coffeeIndex);out.putBoolean("panel",overlay!=null);
@@ -304,7 +340,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  void home(){
   if(overlay!=null)root.removeView(overlay);overlay=null;accessStatus=null;notifyStatus=null;soundStatus=null;vibrationStatus=null;step=-1;replay=false;
   for(int i=0;i<root.getChildCount();i++)root.getChildAt(i).setVisibility(View.VISIBLE);
-  refresh();
+  updateSearchControls();refresh();
  }
  void finishGuide(){
   if(replay){showSettings();return;}
@@ -339,7 +375,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  }
  @Override public void onBackPressed(){
   if(tour!=null){finishTour();return;}
-  if(overlay==null){if(selecting)setSelecting(false);else super.onBackPressed();return;}
+  if(overlay==null){if(selecting)setSelecting(false);else if(searching)toggleSearch();else super.onBackPressed();return;}
   if(step>0)showGuide(step-1);else if(step==0)finishGuide();else home();
  }
  private void openChat(String[] row){
@@ -497,14 +533,17 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   updatePermissions();
   entries.clear();String last="";String today=day.format(new Date());
   Set<Long> live=new HashSet<>();
+  String query=searching?searchField.getText().toString().trim().toLowerCase(Locale.ROOT):"";
   for(String[] row:History.get(this).recent()){
+   if(!query.isEmpty() && !row[0].toLowerCase(Locale.ROOT).contains(query)
+       && !row[1].toLowerCase(Locale.ROOT).contains(query))continue;
    if(selecting)live.add(Long.parseLong(row[3]));
    String date=day.format(new Date(Long.parseLong(row[2])));
    if(!last.equals(date)){entries.add(today.equals(date)?"今天":date);last=date;}
    entries.add(row);
   }
   if(selecting){selected.retainAll(live);updateSelection();}
-  if(entries.isEmpty())entries.add("尚無訊息。請在右上角設定開啟通知權限。");
+  if(entries.isEmpty())entries.add(!query.isEmpty()?"找不到符合的通知，試試其他關鍵字。":"尚無訊息。請在右上角設定開啟通知權限。");
   if(feed==null){feed=new Feed();list.setAdapter(feed);}else feed.notifyDataSetChanged();
   list.removeCallbacks(introduceSwipe);list.postDelayed(introduceSwipe,300);
  }

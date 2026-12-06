@@ -42,6 +42,8 @@ public class Listener extends NotificationListenerService{
   String title=str(e.getCharSequence(Notification.EXTRA_TITLE));
   String room=str(e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE));
   Parcelable[] batch=e.getParcelableArray(Notification.EXTRA_MESSAGES);
+  // A re-post changes postTime even when it represents the same message.
+  long eventTime=n.when>0?n.when:s.getPostTime();
   boolean posted=false,handled=false;
   Map<String,Integer> occurrences=new HashMap<>();
   if(batch!=null)for(Parcelable p:batch){
@@ -49,17 +51,22 @@ public class Listener extends NotificationListenerService{
    String body=str(b.getCharSequence("text"));if(body.isEmpty())continue;
    Person person=b.getParcelable("sender_person");String sender=str(person==null?b.getCharSequence("sender"):person.getName());
    String label=room.isEmpty()?title:room;
-   long ts=b.getLong("time",0);String key=new JSONArray().put(s.getKey()).put(label).put(sender).put(body).put(ts).toString();
+   long ts=b.getLong("time",0);
+   if(ts<=0)ts=eventTime;
+   String key=messageKey(s,label,sender.isEmpty()?label:sender,body,ts);
    int count=occurrences.containsKey(key)?occurrences.get(key)+1:1;occurrences.put(key,count);
-   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts>0?ts:s.getPostTime(),person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null);
+   handled=true; posted|=save(n.contentIntent,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null);
   }
   if(!handled){
    String body=str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));if(body.isEmpty())body=str(e.getCharSequence(Notification.EXTRA_TEXT));
    if(body.isEmpty())return;
-   String key=new JSONArray().put(s.getKey()).put(s.getPostTime()).put(title).put(body).toString();
-   posted=save(n.contentIntent,source,key,title,body,s.getPostTime(),null,n.getLargeIcon());
+   String key=messageKey(s,title,title,body,eventTime)+"#1";
+   posted=save(n.contentIntent,source,key,title,body,eventTime,null,n.getLargeIcon());
   }
   if(posted && getSharedPreferences("ui",0).getBoolean(source.equals("LINE")?"hide":"hideWorks",false) && s.isClearable())cancelNotification(s.getKey());
+ }
+ private static String messageKey(StatusBarNotification notification,String label,String sender,String body,long time){
+  return new JSONArray().put(notification.getKey()).put(label).put(sender).put(body).put(time).toString();
  }
  boolean save(PendingIntent target,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon){
   String label="【"+source+"】"+title;
