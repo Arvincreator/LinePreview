@@ -54,7 +54,7 @@ public class Listener extends NotificationListenerService{
   // A re-post changes postTime even when it represents the same message.
   long eventTime=n.when>0?n.when:s.getPostTime();
   String route=routeOf(s);
-  boolean posted=false,handled=false;
+  boolean previewAvailable=false,handled=false;
   Set<Long> used=new HashSet<>();
   Map<String,Integer> occurrences=new HashMap<>();
   if(batch!=null)for(Parcelable p:batch){
@@ -66,15 +66,15 @@ public class Listener extends NotificationListenerService{
    if(ts<=0)ts=eventTime;
    String key=messageKey(s,label,sender.isEmpty()?label:sender,body,ts);
    int count=occurrences.containsKey(key)?occurrences.get(key)+1:1;occurrences.put(key,count);
-   handled=true; posted|=save(n,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used,restore,route,sender,body);
+   handled=true; previewAvailable=save(n,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used,restore,route,sender,body);
   }
   if(!handled){
    String body=str(e.getCharSequence(Notification.EXTRA_BIG_TEXT));if(body.isEmpty())body=str(e.getCharSequence(Notification.EXTRA_TEXT));
    if(body.isEmpty())return;
    String key=messageKey(s,title,title,body,eventTime)+"#1";
-   posted=save(n,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used,restore,route,null,body);
+   previewAvailable=save(n,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used,restore,route,null,body);
   }
-  if(posted && getSharedPreferences("ui",0).getBoolean(source.equals("LINE")?"hide":"hideWorks",false) && s.isClearable())cancelNotification(s.getKey());
+  if(previewAvailable && getSharedPreferences("ui",0).getBoolean(source.equals("LINE")?"hide":"hideWorks",false) && s.isClearable())cancelNotification(s.getKey());
  }
  static String routeOf(StatusBarNotification s){
   String shortcut=s.getNotification().getShortcutId();
@@ -82,6 +82,19 @@ public class Listener extends NotificationListenerService{
  }
  private static String messageKey(StatusBarNotification notification,String label,String sender,String body,long time){
   return new JSONArray().put(notification.getKey()).put(label).put(sender).put(body).put(time).toString();
+ }
+ // A repeated LINE post can arrive even after we canceled the original.
+ // Use the history ID (including aliases) to recognize a delivered replacement.
+ final android.util.LruCache<Long,Boolean> delivered=new android.util.LruCache<>(300);
+ boolean alreadyDelivered(long id){
+  if(Boolean.TRUE.equals(delivered.get(id)))return true;
+  for(StatusBarNotification active:manager(this).getActiveNotifications()){
+   if(active.getId()==(int)id && active.getTag()==null && CHANNEL.equals(active.getNotification().getChannelId())){
+    delivered.put(id,true);
+    return true;
+   }
+  }
+  return false;
  }
  boolean save(Notification original,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used,boolean restore,String route,String sender,String message){
   PendingIntent target=original.contentIntent;
@@ -103,7 +116,7 @@ public class Listener extends NotificationListenerService{
   }
   if(!fresh){
    if(!roomName.isEmpty())history.fillRoomName(id,roomName);
-   return false;
+   return !earlier && alreadyDelivered(id);
   }
   Avatar avatar=Avatar.read(this,senderIcon,"傳送者頭像");
   if(avatar==null)avatar=Avatar.read(this,largeIcon,"通知圖示");
@@ -141,6 +154,6 @@ public class Listener extends NotificationListenerService{
   if(!sub.isEmpty()&&!sub.equals(title))builder.setSubText(sub);
   if(avatar!=null)builder.setLargeIcon(avatar.bitmap);
   Notification preview=builder.build();
-  try{manager(this).notify((int)id,preview);return true;}catch(SecurityException ignored){return false;}
+  try{manager(this).notify((int)id,preview);delivered.put(id,true);return true;}catch(SecurityException ignored){return false;}
  }
 }

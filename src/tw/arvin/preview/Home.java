@@ -268,8 +268,22 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   sw.setChecked(prefs.getBoolean(key,false));box.addView(sw);sw.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(key,on).apply());
  }
  protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);updateIntent(i);}
+ Dialog messageCard;
+ static final String SHOW_PREVIEW="tw.arvin.preview.SHOW_PREVIEW";
  static final String SHOW_HISTORY="tw.arvin.preview.SHOW_HISTORY";
  void updateIntent(Intent i){
+  if(SHOW_PREVIEW.equals(i.getAction())){
+   i.setAction(null);
+   long id=i.getLongExtra("id",-1);
+   root.post(()->{
+    if(isFinishing() || isDestroyed())return;
+    home();
+    String[] row=History.get(this).item(id);
+    if(row!=null)HistoryPreview.show(this,row,id);
+    else Toast.makeText(this,"這則通知紀錄已清除。",Toast.LENGTH_SHORT).show();
+   });
+   return;
+  }
   if(SHOW_HISTORY.equals(i.getAction())){i.setAction(null);home();return;}
   if("tw.arvin.preview.CHECK_UPDATE".equals(i.getAction())){i.setAction(null);Updates.manual(this);}}
  void readNotice(String title,int resource){

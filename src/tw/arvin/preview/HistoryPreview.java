@@ -72,6 +72,9 @@ final class HistoryPreview {
   window.setDimAmount(0.60f);
   window.setLayout(Math.min(home.dp(480), home.root.getWidth() - home.dp(32)), -2);
   dialog.setCanceledOnTouchOutside(true);
+  if(home.messageCard!=null)home.messageCard.dismiss();
+  home.messageCard=dialog;
+  dialog.setOnDismissListener(d->{if(home.messageCard==dialog)home.messageCard=null;});
   dialog.show();
  }
 

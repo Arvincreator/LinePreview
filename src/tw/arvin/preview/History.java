@@ -62,8 +62,9 @@ class History extends SQLiteOpenHelper {
    org.json.JSONArray next=new org.json.JSONArray(newToken.substring(0,b+1));
    if(!old.getString(1).equals(next.getString(1)) || !old.getString(2).equals(next.getString(2)))return false;
    boolean samePost=old.getString(0).equals(next.getString(0));
-   if(!samePost && (oldTime!=newTime || old.getString(1).equals(old.getString(2))))return false;
    String first=old.getString(3),second=next.getString(3);
+   if(first.equals(second) && StickerRevision.matches(first,next.getString(2),samePost,oldTime,newTime))return true;
+   if(!samePost && (oldTime!=newTime || old.getString(1).equals(old.getString(2))))return false;
    if(first.equals(second))return oldTime==newTime;
    String shortText=first.length()<second.length()?first:second;
    String longText=first.length()<second.length()?second:first;
@@ -127,6 +128,12 @@ class History extends SQLiteOpenHelper {
  void fillRoomName(long id,String roomName){
   ContentValues values=new ContentValues();values.put("roomName",roomName);
   getWritableDatabase().update("items",values,"id=? AND roomName=''",new String[]{Long.toString(id)});
+ }
+ String[] item(long id){
+  try(Cursor c=getReadableDatabase().rawQuery("SELECT title,body,stamp,id,token,roomName FROM items WHERE id=?",new String[]{Long.toString(id)})){
+   if(!c.moveToFirst())return null;
+   return new String[]{c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5)};
+  }
  }
  ArrayList<String[]> recent(){ArrayList<String[]> rows=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT title,body,stamp,id,token,roomName FROM items ORDER BY stamp DESC,id DESC",null)){while(c.moveToNext())rows.add(new String[]{c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5)});}return rows;}
  void remove(Set<Long> ids){
