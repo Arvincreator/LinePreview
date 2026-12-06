@@ -20,7 +20,20 @@ public class Updates extends JobService {
   String[] a=tag.substring(1).split("\\."),b=local.split("-",2)[0].split("\\.");
   for(int i=0;i<3;i++){int delta=Integer.parseInt(a[i])-Integer.parseInt(b[i]);if(delta!=0)return delta>0;}return local.contains("-");
  }
+ static NotificationManager ensureUpdateChannel(Context c){
+  NotificationManager manager=c.getSystemService(NotificationManager.class);
+  NotificationChannel channel=manager.getNotificationChannel("updates");
+  String name="版本更新通知";
+  if(channel==null){
+   manager.createNotificationChannel(new NotificationChannel("updates",name,NotificationManager.IMPORTANCE_DEFAULT));
+  }else if(!name.contentEquals(channel.getName())){
+   channel.setName(name);
+   manager.createNotificationChannel(channel);
+  }
+  return manager;
+ }
  static void start(Context c){
+  ensureUpdateChannel(c);
   Context app=c.getApplicationContext();
   JobScheduler scheduler=app.getSystemService(JobScheduler.class);
   if(scheduler.getPendingJob(395)==null)scheduler.schedule(new JobInfo.Builder(395,new ComponentName(app,Updates.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(12*HOUR).setPersisted(true).build());
@@ -94,7 +107,7 @@ public class Updates extends JobService {
      if(manual && !update)message(a,"目前已是最新版本");
     }});}
    else if(update && remaining(c)<=0 && !tag.equals(prefs.getString("notified",""))){
-    NotificationManager m=c.getSystemService(NotificationManager.class);m.createNotificationChannel(new NotificationChannel("updates","版本更新",3));
+    NotificationManager m=ensureUpdateChannel(c);
     if(m.areNotificationsEnabled()&&m.getNotificationChannel("updates").getImportance()>0){
      Intent i=new Intent(c,Home.class).setAction("tw.arvin.preview.CHECK_UPDATE");
      PendingIntent pi=PendingIntent.getActivity(c,91,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
