@@ -113,11 +113,17 @@ public class Listener extends NotificationListenerService{
   PendingIntent detail=PendingIntent.getActivity(this,(int)id,Preview.intent(this,id),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   boolean previewFirst=getSharedPreferences("ui",0).getBoolean(TAP_PREVIEW,false);
   PendingIntent open=previewFirst || target==null ? detail : target;
-  Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.bubble).setWhen(time).setShowWhen(true).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true);
+  Notification.Builder builder=new Notification.Builder(this,CHANNEL).setOnlyAlertOnce(true).setSmallIcon(R.drawable.bubble).setWhen(time).setShowWhen(true).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true);
   builder.addAction(new Notification.Action.Builder(null,"預覽",detail).build());
   if(previewFirst && target!=null)
    builder.addAction(new Notification.Action.Builder(null,"開啟 "+source+" 對話",target).build());
-  if(sender!=null){
+  MessageDisplay display=new MessageDisplay(label,body,key,roomName);
+  if(!Avatar.groupSender(key,title).isEmpty() && !display.room.isEmpty()){
+   String heading=display.speaker+" · "+display.room;
+   builder.setContentTitle(heading).setContentText(display.body)
+    .setStyle(new Notification.BigTextStyle().setBigContentTitle(heading).bigText(display.body));
+   sub="";
+  }else if(sender!=null){
    String name=sender.isEmpty()?title:sender;
    if(name.isEmpty())name=source;
    Person.Builder author=new Person.Builder().setName(name);

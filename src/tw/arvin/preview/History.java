@@ -53,6 +53,24 @@ class History extends SQLiteOpenHelper {
   }
   createAvatars(d);createAliases(d);createRoutes(d);
  }
+ // A LINE post can first contain a clipped message and then its full text.
+ private boolean sameRevision(String oldToken,String newToken,long oldTime,long newTime){
+  try{
+   int a=oldToken.lastIndexOf("]#"), b=newToken.lastIndexOf("]#");
+   if(a<0 || b<0 || !oldToken.substring(a+1).equals(newToken.substring(b+1)))return false;
+   org.json.JSONArray old=new org.json.JSONArray(oldToken.substring(0,a+1));
+   org.json.JSONArray next=new org.json.JSONArray(newToken.substring(0,b+1));
+   if(!old.getString(1).equals(next.getString(1)) || !old.getString(2).equals(next.getString(2)))return false;
+   boolean samePost=old.getString(0).equals(next.getString(0));
+   if(!samePost && (oldTime!=newTime || old.getString(1).equals(old.getString(2))))return false;
+   String first=old.getString(3),second=next.getString(3);
+   if(first.equals(second))return oldTime==newTime;
+   String shortText=first.length()<second.length()?first:second;
+   String longText=first.length()<second.length()?second:first;
+   shortText=shortText.replaceFirst("(?:…+|\\.{3})$","").trim();
+   return shortText.length()>=24 && longText.startsWith(shortText);
+  }catch(org.json.JSONException ignored){return false;}
+ }
  // Match earlier entries in a cumulative notification one-to-one. Its last
  // entry is new unless its exact token has already been recorded.
  long add(String token,String title,String body,long stamp,String roomName,boolean earlier,Set<Long> used){
@@ -62,6 +80,25 @@ class History extends SQLiteOpenHelper {
    long id=-1;
    try(Cursor c=d.rawQuery("SELECT id FROM items WHERE token=? UNION ALL SELECT item FROM aliases WHERE token=? LIMIT 1",new String[]{token,token})){
     if(c.moveToFirst())id=c.getLong(0);
+   }
+   boolean expanded=false;
+   if(id<0){
+    String[] args={title,Long.toString(stamp-3000),Long.toString(stamp+3000)};
+    try(Cursor c=d.rawQuery("SELECT id,token,body,stamp,roomName FROM items WHERE title=? AND stamp BETWEEN ? AND ? ORDER BY id DESC",args)){
+     while(c.moveToNext()){
+      long candidate=c.getLong(0);
+      if(used.contains(candidate) || (!roomName.isEmpty() && !c.getString(4).isEmpty() && !roomName.equals(c.getString(4))))continue;
+      if(!sameRevision(c.getString(1),token,c.getLong(3),stamp))continue;
+      id=candidate;
+      d.execSQL("INSERT INTO aliases(token,item) VALUES(?,?)",new Object[]{token,id});
+      if(body.length()>c.getString(2).length()){
+       d.execSQL("UPDATE items SET token=?,body=? WHERE id=?",new Object[]{token,body,id});
+       d.execSQL("INSERT OR IGNORE INTO aliases(token,item) VALUES(?,?)",new Object[]{c.getString(1),id});
+       expanded=true;
+      }
+      break;
+     }
+    }
    }
    if(id<0 && earlier){
     String[] args={title,body,Long.toString(stamp-5000),Long.toString(stamp+5000),Long.toString(stamp)};
@@ -84,7 +121,7 @@ class History extends SQLiteOpenHelper {
    }
    used.add(id);
    d.setTransactionSuccessful();
-   return fresh?id:-1;
+   return fresh||expanded?id:-1;
   }finally{d.endTransaction();}
  }
  void fillRoomName(long id,String roomName){

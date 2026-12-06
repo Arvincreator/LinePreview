@@ -283,7 +283,7 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   boolean previewOnTap=prefs.getBoolean(Listener.TAP_PREVIEW,false);
   boolean showPreview=longPress ? !previewOnTap : previewOnTap;
   long id=Long.parseLong(row[3]);
-  if(showPreview)startActivity(Preview.intent(this,id));
+  if(showPreview)HistoryPreview.show(this,row,id);
   else Chat.open(this,id,row[0]);
  }
  void showSettings(){
