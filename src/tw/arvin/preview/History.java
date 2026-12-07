@@ -6,8 +6,22 @@ import java.util.*;
 class History extends SQLiteOpenHelper {
  static History db;
  static synchronized History get(Context c){if(db==null) db=new History(c.getApplicationContext());return db;}
- private History(Context c){super(c,"preview.db",null,13);}
- public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER, roomName TEXT NOT NULL DEFAULT '', formats INTEGER NOT NULL DEFAULT 0)");createAttachments(d);createAvatars(d);createAliases(d);createRoutes(d);}
+ private History(Context c){super(c,"preview.db",null,14);}
+ public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, title TEXT, body TEXT, stamp INTEGER, roomName TEXT NOT NULL DEFAULT '', formats INTEGER NOT NULL DEFAULT 0)");createNative(d);createAttachments(d);createAvatars(d);createAliases(d);createRoutes(d);}
+ private void createNative(SQLiteDatabase d){
+  d.execSQL("CREATE TABLE IF NOT EXISTS native_messages(item INTEGER PRIMARY KEY, nativeId TEXT UNIQUE, square INTEGER NOT NULL DEFAULT -1)");
+  d.execSQL("CREATE TRIGGER IF NOT EXISTS clear_native AFTER DELETE ON items BEGIN DELETE FROM native_messages WHERE item=OLD.id; END");
+ }
+ long idForNative(String nativeId){
+  try(Cursor c=getReadableDatabase().rawQuery("SELECT item FROM native_messages WHERE nativeId=?",new String[]{nativeId})){
+   return c.moveToFirst()?c.getLong(0):-1;
+  }
+ }
+ int squareFlag(long id){
+  try(Cursor c=getReadableDatabase().rawQuery("SELECT square FROM native_messages WHERE item=?",new String[]{Long.toString(id)})){
+   return c.moveToFirst()?c.getInt(0):-1;
+  }
+ }
  private void createAttachments(SQLiteDatabase d){
   d.execSQL("CREATE TABLE IF NOT EXISTS attachments(id INTEGER PRIMARY KEY,image BLOB NOT NULL)");
   d.execSQL("CREATE TRIGGER IF NOT EXISTS clear_attachment AFTER DELETE ON items BEGIN DELETE FROM attachments WHERE id=OLD.id; END");
@@ -60,7 +74,7 @@ class History extends SQLiteOpenHelper {
    d.execSQL("DROP TRIGGER IF EXISTS clear_lengths");
    d.execSQL("DROP TABLE IF EXISTS lengths");
   }
-  createAttachments(d);createAvatars(d);createAliases(d);createRoutes(d);
+  createNative(d);createAttachments(d);createAvatars(d);createAliases(d);createRoutes(d);
  }
  // A LINE post can first contain a clipped message and then its full text.
  private boolean sameRevision(String oldToken,String newToken,long oldTime,long newTime,boolean alternateFormat){
@@ -78,18 +92,28 @@ class History extends SQLiteOpenHelper {
  }
  // Match earlier entries in a cumulative notification one-to-one. Its last
  // entry is new unless its exact token has already been recorded.
- long add(String token,String title,String body,long stamp,String roomName,boolean earlier,Set<Long> used,int format,List<Long> evicted){
+ long add(String token,String title,String body,long stamp,String roomName,boolean earlier,Set<Long> used,int format,List<Long> evicted,String nativeId,int square,boolean restoreOnly){
   SQLiteDatabase d=getWritableDatabase();
   d.beginTransaction();
   try{
-   long id=-1;
-   try(Cursor c=d.rawQuery("SELECT id FROM items WHERE token=? UNION ALL SELECT item FROM aliases WHERE token=? LIMIT 1",new String[]{token,token})){
-    if(c.moveToFirst())id=c.getLong(0);
-   }
+   long id=nativeId==null?-1:idForNative(nativeId);
+   if(restoreOnly && id<0)return -1;
    boolean expanded=false;
+   if(id>=0){
+    String[] saved=item(id);
+    MessageDisplay previous=new MessageDisplay(saved[0],saved[1],saved[4],saved[5]);
+    MessageDisplay incoming=new MessageDisplay(title,body,token,roomName);
+    if(incoming.body.codePointCount(0,incoming.body.length())>previous.body.codePointCount(0,previous.body.length())){
+     d.execSQL("INSERT OR IGNORE INTO aliases(token,item) VALUES(?,?)",new Object[]{saved[4],id});
+     d.execSQL("UPDATE items SET token=?,title=?,body=?,roomName=CASE WHEN ?='' THEN roomName ELSE ? END WHERE id=?",new Object[]{token,title,body,roomName,roomName,id});
+     expanded=true;
+    }
+   }else id=idForToken(token);
+   // Only an unbound legacy row can acquire a previously unseen native ID.
+   String eligible=nativeId==null?"":" AND NOT EXISTS(SELECT 1 FROM native_messages m WHERE m.item=items.id AND m.nativeId IS NOT NULL)";
    if(id<0){
     String[] args={title,Long.toString(stamp-120000),Long.toString(stamp+120000)};
-    try(Cursor c=d.rawQuery("SELECT id,token,body,stamp,roomName,formats FROM items WHERE title=? AND stamp BETWEEN ? AND ? ORDER BY id DESC",args)){
+    try(Cursor c=d.rawQuery("SELECT id,token,body,stamp,roomName,formats FROM items WHERE title=? AND stamp BETWEEN ? AND ?"+eligible+" ORDER BY id DESC",args)){
      while(c.moveToNext()){
       long candidate=c.getLong(0);
       if(used.contains(candidate) || (!roomName.isEmpty() && !c.getString(4).isEmpty() && !roomName.equals(c.getString(4))))continue;
@@ -107,7 +131,7 @@ class History extends SQLiteOpenHelper {
    }
    if(id<0 && earlier){
     String[] args={title,body,Long.toString(stamp-5000),Long.toString(stamp+5000),Long.toString(stamp)};
-    try(Cursor c=d.rawQuery("SELECT id FROM items WHERE title=? AND body=? AND stamp BETWEEN ? AND ? ORDER BY ABS(stamp-?),id",args)){
+    try(Cursor c=d.rawQuery("SELECT id FROM items WHERE title=? AND body=? AND stamp BETWEEN ? AND ?"+eligible+" ORDER BY ABS(stamp-?),id",args)){
      while(c.moveToNext()){
       long candidate=c.getLong(0);
       if(!used.contains(candidate)){
@@ -129,6 +153,10 @@ class History extends SQLiteOpenHelper {
     for(long expired:evicted)d.delete("items","id=?",new String[]{Long.toString(expired)});
    }
    if(!fresh)d.execSQL("UPDATE items SET formats=formats | ? WHERE id=?",new Object[]{format,id});
+   if(nativeId!=null || square>=0){
+    d.execSQL("INSERT OR IGNORE INTO native_messages(item) VALUES(?)",new Object[]{id});
+    d.execSQL("UPDATE native_messages SET nativeId=COALESCE(nativeId,?),square=CASE WHEN ?<0 THEN square ELSE ? END WHERE item=?",new Object[]{nativeId,square,square,id});
+   }
    used.add(id);
    d.setTransactionSuccessful();
    return fresh||expanded?id:-1;
