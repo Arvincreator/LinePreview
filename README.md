@@ -1,6 +1,6 @@
 # LINE 訊息預覽
 
-[![APK 累計下載次數](https://img.shields.io/badge/APK%20累計下載次數-1525-blue)](https://github.com/Arvincreator/LinePreview/releases)
+<!-- apk-download-count -->**APK 累計下載 1,525 次**（統計至 2026-12-08，每日更新） · [查看下載趨勢](#apk-下載趨勢)<!-- /apk-download-count -->
 
 > **下載前的小提醒**  
 > 我只在[這個 GitHub 專案的 Releases 頁面](https://github.com/Arvincreator/LinePreview/releases/latest)發布 APK。想分享給朋友，轉貼這個連結就好。

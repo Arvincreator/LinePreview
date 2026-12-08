@@ -1,5 +1,6 @@
 """Record a daily APK download snapshot and draw the README chart."""
 import csv
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -52,3 +53,14 @@ svg.extend([f'<circle cx="{x(last)}" cy="{y(history[last])}" r="5" fill="#69ddc5
             f'<text x="{x(last)}" y="{y(history[last])-11}" text-anchor="middle">{history[last]:,}</text>',
             '<text x="391" y="256" text-anchor="middle">日期（台灣時間）</text></g></svg>'])
 chart_file.write_text("\n".join(svg) + "\n")
+
+readme = Path("README.md")
+start = "<!-- apk-download-count -->"
+end = "<!-- /apk-download-count -->"
+summary = (f"{start}**APK 累計下載 {history[last]:,} 次**"
+           f"（統計至 {last}，每日更新） · [查看下載趨勢](#apk-下載趨勢){end}")
+original = readme.read_text()
+updated, matches = re.subn(re.escape(start) + r"[^\n]*?" + re.escape(end), summary, original)
+if matches != 1:
+    raise ValueError("Expected one README download count marker")
+readme.write_text(updated)

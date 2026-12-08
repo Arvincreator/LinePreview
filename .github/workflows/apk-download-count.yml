@@ -18,7 +18,6 @@ jobs:
         run: |
           set -euo pipefail
           count=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq '[.[][] | select(.draft == false and .prerelease == false) | .assets[] | select(.name | endswith(".apk")) | .download_count] | add // 0')
-          sed -Ei "s/(APK%20累計下載次數-)[0-9]+(-blue)/\1$count\2/" README.md
           python3 scripts/download_chart.py "$(TZ=Asia/Taipei date +%F)" "$count"
           if git diff --quiet -- README.md stats/; then exit 0; fi
           git config user.name 'github-actions[bot]'
