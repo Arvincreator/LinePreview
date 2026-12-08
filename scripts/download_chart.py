@@ -57,10 +57,23 @@ chart_file.write_text("\n".join(svg) + "\n")
 readme = Path("README.md")
 start = "<!-- apk-download-count -->"
 end = "<!-- /apk-download-count -->"
-summary = (f"{start}**APK 累計下載 {history[last]:,} 次**"
-           f"（統計至 {last}，每日更新） · [查看下載趨勢](#apk-下載趨勢){end}")
+value_label = f"{history[last]:,} 次"
+value_width = 24 + len(value_label) * 9
+badge_width = 110 + value_width
+badge = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{badge_width}" height="26" role="img">
+<title>APK 累計下載 {value_label}</title>
+<rect width="{badge_width}" height="26" rx="4" fill="#0969da"/>
+<path d="M4 0H110V26H4Q0 26 0 22V4Q0 0 4 0Z" fill="#374151"/>
+<g text-anchor="middle" font-family="sans-serif" font-size="13" fill="white">
+<text x="55" y="18">APK 累計下載</text>
+<text x="{110 + value_width / 2}" y="18">{value_label}</text>
+</g></svg>
+"""
+Path("stats/apk-download-badge.svg").write_text(badge)
+summary = (f"{start}\n\n![APK 累計下載 {value_label}](stats/apk-download-badge.svg)\n\n"
+           f"統計至 {last}，每日更新 · [查看下載趨勢](#apk-下載趨勢)\n\n{end}")
 original = readme.read_text()
-updated, matches = re.subn(re.escape(start) + r"[^\n]*?" + re.escape(end), summary, original)
+updated, matches = re.subn(re.escape(start) + r".*?" + re.escape(end), summary, original, flags=re.S)
 if matches != 1:
     raise ValueError("Expected one README download count marker")
 readme.write_text(updated)

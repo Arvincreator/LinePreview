@@ -22,6 +22,6 @@ jobs:
           if git diff --quiet -- README.md stats/; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add README.md stats/apk-downloads.csv stats/apk-downloads.svg
+          git add README.md stats/apk-downloads.csv stats/apk-downloads.svg stats/apk-download-badge.svg
           git commit -m "更新 APK 累計下載次數"
           git push origin HEAD:main
