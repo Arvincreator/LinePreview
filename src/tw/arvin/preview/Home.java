@@ -249,6 +249,11 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   LinearLayout box=card(panel,"通知存取權");
   accessStatus=text("",14,true);box.addView(accessStatus);note(box,"允許讀取 LINE 與 LINE WORKS 的新通知，才能建立逐則預覽。");
   diagnostics=text("",14,false);box.addView(diagnostics);
+  note(box,"診斷紀錄僅保留最近 120 筆事件，包含時間、來源與狀態，不含聊天室名稱或訊息內容。");
+  action(box,"分享通知診斷紀錄",false,v->{
+   String report="LINE 訊息預覽 "+testVersion()+" / Android "+Build.VERSION.RELEASE+"\n"+PreviewTray.status(this)+"\n"+diagnostics.getText()+"\n"+prefs.getString("deliveryLog","");
+   startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),"分享通知診斷紀錄"));
+  });
   action(box,"設定通知存取權",false,v->launch(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
   box=card(panel,"預覽通知");
   notifyStatus=text("",14,true);box.addView(notifyStatus);note(box,"在手機通知列顯示每一則預覽。");
@@ -314,6 +319,31 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   if(showPreview)HistoryPreview.show(this,row,id);
   else Chat.open(this,id,row[0]);
  }
+ void editLimit(Button button){
+  EditText input=new EditText(this);
+  input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+  input.setText(String.valueOf(PreviewTray.limit(this)));
+  input.selectAll();
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("通知列保留則數")
+   .setMessage("輸入 1～300，預設 40。調低後會立即移除超過上限的舊預覽，調高不會補回已移除的通知。")
+   .setView(input).setPositiveButton("儲存",null).setNegativeButton("取消",null)
+   .setNeutralButton("填入預設值",null).create();
+  dialog.show();
+  dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->input.setText(String.valueOf(Retention.DEFAULT)));
+  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   int n=0;
+   try{n=Integer.parseInt(input.getText().toString().trim());}catch(NumberFormatException ignored){}
+   if(!Retention.valid(n)){input.setError("請輸入 1～300 的整數");return;}
+   prefs.edit().putInt(Retention.KEY,n).apply();
+   button.setText("保留最近 "+n+" 則　變更");
+   dialog.dismiss();
+   Context app=getApplicationContext();
+   new Thread(()->{
+    PreviewTray.trim(app,null);
+    Diagnostics.log(app,"設定",PreviewTray.status(app));
+   },"preview-limit").start();
+  });
+ }
  void showSettings(){
   step=-1;replay=false;LinearLayout panel=page("通知設定");
   permissions(panel);
@@ -324,8 +354,11 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
   RadioButton chat=new RadioButton(this);chat.setId(View.generateViewId());chat.setText("直接開啟原聊天室");modes.addView(chat);
   modes.check(prefs.getBoolean(Listener.TAP_PREVIEW,false)?preview.getId():chat.getId());
   modes.setOnCheckedChangeListener((group,id)->prefs.edit().putBoolean(Listener.TAP_PREVIEW,id==preview.getId()).apply());
+  box=card(panel,"通知列保留則數");
+  note(box,"LINE 與 LINE WORKS 共用上限。只移除通知列中較舊的預覽，App 仍保留最近 300 筆紀錄。");
+  action(box,"保留最近 "+PreviewTray.limit(this)+" 則　變更",false,v->editLimit((Button)v));
   box=card(panel,"隱藏原通知");
-  note(box,"開啟後會收起原通知，桌面圖示的數字也可能消失。想保留 LINE 的角標，請關閉下方的 LINE 開關。");
+  note(box,"系統確認預覽通知存在後才收起原通知，未確認時保留原通知，桌面圖示的數字也可能消失。想保留 LINE 的角標，請關閉下方的 LINE 開關。");
   toggle(box,"LINE","hide",LIME);toggle(box,"LINE WORKS","hideWorks",BLUE);
   box=card(panel,"使用說明");action(box,"重看使用導覽",false,v->{replay=true;showGuide(0);});
   note(box,"若接收經常中斷，可到 App 資訊檢查電池設定。");
@@ -483,15 +516,18 @@ public class Home extends Activity implements SharedPreferences.OnSharedPreferen
  protected void onResume(){super.onResume();prefs.registerOnSharedPreferenceChangeListener(this);refresh();if(updateCardBody!=null)updateCardBody.run();}
  protected void onPause(){prefs.unregisterOnSharedPreferenceChangeListener(this);super.onPause();}
  public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);refresh();}
- public void onSharedPreferenceChanged(SharedPreferences s,String k){if(k.startsWith("received") || k.startsWith("posted"))updatePermissions();if("historyRevision".equals(k)){refresh();if(updateCardBody!=null)updateCardBody.run();}}
+ public void onSharedPreferenceChanged(SharedPreferences s,String k){if(k.startsWith("received") || k.startsWith("posted") || k.startsWith("confirmed") || k.equals("deliveryLog"))updatePermissions();if("historyRevision".equals(k)){refresh();if(updateCardBody!=null)updateCardBody.run();}}
  String lastEvent(String key){
   long at=prefs.getLong(key,0);
   return at==0?"尚無紀錄":new SimpleDateFormat("MM/dd HH:mm:ss",Locale.TAIWAN).format(new Date(at));
  }
  void updatePermissions(){
   if(accessStatus==null || notifyStatus==null)return;
-  diagnostics.setText("LINE　最近收到 "+lastEvent("receivedLINE")+"　最近發出預覽 "+lastEvent("postedLINE")
-    +"\nLINE WORKS　最近收到 "+lastEvent("receivedLINE WORKS")+"　最近發出預覽 "+lastEvent("postedLINE WORKS"));
+  String log=prefs.getString("deliveryLog","");
+  diagnostics.setText("監聽服務　"+(Listener.connected==null?"未連線":"已連線")
+    +"\nLINE　最近收到 "+lastEvent("receivedLINE")+"\n最近請求發送 "+lastEvent("postedLINE")+"\n最近系統確認 "+lastEvent("confirmedLINE")
+    +"\n\nLINE WORKS　最近收到 "+lastEvent("receivedLINE WORKS")+"\n最近請求發送 "+lastEvent("postedLINE WORKS")+"\n最近系統確認 "+lastEvent("confirmedLINE WORKS")
+    +"\n\n最近事件　"+(log.isEmpty()?"尚無紀錄":log.split("\n",2)[0]));
   status(accessStatus,Listener.manager(this).isNotificationListenerAccessGranted(new ComponentName(this,Listener.class)));
   boolean enabled=Listener.ready(this);
   status(notifyStatus,enabled);

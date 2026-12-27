@@ -33,13 +33,30 @@ public class Listener extends NotificationListenerService{
  static final android.util.LruCache<Long,PendingIntent> links=new android.util.LruCache<>(300);
  static String str(CharSequence s){return s==null?"":s.toString().trim();}
  static volatile Listener connected;
- @Override public void onListenerDisconnected(){if(connected==this)connected=null;super.onListenerDisconnected();}
+ @Override public void onListenerDisconnected(){if(connected==this)connected=null;super.onListenerDisconnected();
+  Diagnostics.log(this,"服務","已斷線");
+  try{
+   ComponentName name=new ComponentName(this,Listener.class);
+   if(connected==null && manager(this).isNotificationListenerAccessGranted(name)){
+    requestRebind(name);Diagnostics.log(this,"服務","已要求重新連線");
+   }
+  }catch(RuntimeException e){Diagnostics.log(this,"服務","重新連線失敗");}
+ }
  @Override public void onListenerConnected(){
-  super.onListenerConnected();connected=this;clearPreviewNotifications(this);
+  super.onListenerConnected();connected=this;Diagnostics.log(this,"服務","已連線");clearPreviewNotifications(this);
+  worker.execute(()->PreviewTray.trim(this,null));
   StatusBarNotification[] active=getActiveNotifications();
   if(active!=null)for(StatusBarNotification item:active)queueNotification(item,true);
  }
- public void onNotificationPosted(StatusBarNotification s){queueNotification(s,false);}
+ public void onNotificationPosted(StatusBarNotification s){
+  if(own(s)){
+   observed.put(s.getId(),true);
+   if(!worker.isShutdown() && trimQueued.compareAndSet(false,true))
+    worker.execute(()->{trimQueued.set(false);PreviewTray.trim(this,null);});
+   return;
+  }
+  queueNotification(s,false);
+ }
  void queueNotification(StatusBarNotification s,boolean restore){
   if(s==null)return;
   String source;
@@ -50,14 +67,10 @@ public class Listener extends NotificationListenerService{
   }
   worker.execute(()->{
    long due=SystemClock.elapsedRealtime()+1000;
-   boolean available=receive(s,source,restore);
+   if(connected!=this)return;
+   try{receive(s,source,restore);}
+   catch(RuntimeException e){Diagnostics.log(this,source,"處理失敗 "+e.getClass().getSimpleName());return;}
    String id=communityId(s);
-   if(available && shouldHide(s,source)){
-    try{
-     if(id==null || activeMatch(s.getKey(),id)!=null)cancelNotification(s.getKey());
-    }catch(SecurityException ignored){}
-    return;
-   }
    if(id==null)return;
    String key=s.getKey();
    if(id.equals(pending.put(key,id)))return;
@@ -128,7 +141,7 @@ public class Listener extends NotificationListenerService{
    String nativeId=nativeId(s,b,batch.length==1,line);
    String key=messageKey(s,label,sender.isEmpty()?label:sender,body,ts,nativeId);
    int count=occurrences.containsKey(key)?occurrences.get(key)+1:1;occurrences.put(key,count);
-   handled=true; previewAvailable=save(n,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used,restore,route,sender,body,b,batch.length==1,nativeId,square);
+   handled=true; previewAvailable=save(s,source,key+"#"+count,label,!sender.isEmpty()&&!sender.equals(label)?sender+"："+body:body,ts,person==null?null:person.getIcon(),p==batch[batch.length-1]?n.getLargeIcon():null,p!=batch[batch.length-1],used,restore,route,sender,body,b,batch.length==1,nativeId,square);
   }
   if(!handled){
    String body=NotificationBody.raw(e.getCharSequence(Notification.EXTRA_BIG_TEXT));body=NotificationBody.extend(body,NotificationBody.raw(e.getCharSequence(Notification.EXTRA_TEXT)),"");
@@ -137,7 +150,7 @@ public class Listener extends NotificationListenerService{
    if(body.isEmpty())return false;
    String nativeId=nativeId(s,null,batch==null || batch.length<=1,line);
    String key=messageKey(s,title,title,body,eventTime,nativeId)+"#1";
-   previewAvailable=save(n,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used,restore,route,null,body,null,true,nativeId,square);
+   previewAvailable=save(s,source,key,title,body,eventTime,null,n.getLargeIcon(),false,used,restore,route,null,body,null,true,nativeId,square);
   }
   return previewAvailable;
  }
@@ -183,23 +196,83 @@ public class Listener extends NotificationListenerService{
   if(nativeId!=null)fields.put(nativeId);
   return fields.toString();
  }
- // A repeated LINE post can arrive even after we canceled the original.
- // Use the history ID (including aliases) to recognize a delivered replacement.
- final android.util.LruCache<Long,Boolean> delivered=new android.util.LruCache<>(300);
- boolean alreadyDelivered(long id){
-  if(Boolean.TRUE.equals(delivered.get(id)))return true;
-  return previewActive(id);
+ final android.util.LruCache<Integer,Boolean> observed=new android.util.LruCache<>(600);
+ final java.util.concurrent.atomic.AtomicBoolean trimQueued=new java.util.concurrent.atomic.AtomicBoolean();
+ boolean own(StatusBarNotification s){return PreviewTray.matches(this,s);}
+ @Override public void onNotificationRemoved(StatusBarNotification s,RankingMap ranking,int reason){
+  if(own(s)){
+   observed.put(s.getId(),false);
+   Diagnostics.log(this,"系統","預覽移除，原因碼 "+reason);
+  }
  }
  boolean previewActive(long id){
-  for(StatusBarNotification active:manager(this).getActiveNotifications()){
-   if(active.getId()==(int)id && active.getTag()==null && CHANNEL.equals(active.getNotification().getChannelId())){
-    delivered.put(id,true);
-    return true;
-   }
+  for(StatusBarNotification a:manager(this).getActiveNotifications())
+   if(a.getId()==(int)id && own(a))return true;
+  return false;
+ }
+ boolean sameOriginal(StatusBarNotification old){
+  StatusBarNotification[] list=getActiveNotifications(new String[]{old.getKey()});
+  if(list==null)return false;
+  for(StatusBarNotification now:list){
+   if(now!=null && now.getKey().equals(old.getKey()) && now.getPostTime()==old.getPostTime()
+      && now.isClearable() && now.getNotification().when==old.getNotification().when
+      && Objects.equals(communityId(now),communityId(old)))return true;
   }
   return false;
  }
- boolean save(Notification original,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used,boolean restore,String route,String sender,String message,Bundle entry,boolean single,String nativeId,int square){
+ void submit(StatusBarNotification s,String source,long id,Notification preview,boolean latest,boolean retry){
+  if(connected!=this || History.get(this).item(id)==null)return;
+  try{
+   if(!ready(this)){Diagnostics.log(this,source,"通知權限或頻道關閉");return;}
+   String before=PreviewTray.status(this);
+   if(retry)PreviewTray.trim(this,(int)id);
+   manager(this).notify((int)id,preview);
+   getSharedPreferences("ui",0).edit().putLong("posted"+source,System.currentTimeMillis()).apply();
+   Diagnostics.log(this,source,(retry?"補送一次":"已請求發送")+"，送出前"+before);
+   if(History.get(this).item(id)==null){manager(this).cancel((int)id);return;}
+  }catch(RuntimeException ex){
+   Diagnostics.log(this,source,"發送失敗 "+PreviewTray.status(this)+" "+ex.getClass().getSimpleName());
+   if(ex instanceof SecurityException)return;
+  }
+  verify(s,source,id,preview,latest,retry,false);
+ }
+ void verify(StatusBarNotification s,String source,long id,Notification preview,boolean latest,boolean retry,boolean second){
+  if(worker.isShutdown())return;
+  worker.schedule(()->{
+   if(connected!=this)return;
+   try{
+    if(History.get(this).item(id)==null)return;
+    Set<Integer> tray=PreviewTray.ids(this);
+    boolean active=tray.contains((int)id);
+    String count="，預覽 "+tray.size()+" / "+PreviewTray.limit(this)+" 則";
+    if(tray.size()>PreviewTray.limit(this)){
+     PreviewTray.trim(this,null);
+     active=previewActive(id);
+    }
+    Boolean seen=observed.get((int)id);
+    boolean eligible=second && !active && latest && !retry && seen==null && sameOriginal(s);
+    switch(DeliveryPolicy.decide(active,Boolean.FALSE.equals(seen),seen!=null,second,retry,eligible)){
+     case CONFIRM:
+      getSharedPreferences("ui",0).edit().putLong("confirmed"+source,System.currentTimeMillis()).apply();
+      Diagnostics.log(this,source,"已確認系統有效通知"+count);
+      if(latest && shouldHide(s,source) && ready(this) && sameOriginal(s) && connected==this
+           && !Boolean.FALSE.equals(observed.get((int)id)) && previewActive(id)){
+       cancelNotification(s.getKey());
+       Diagnostics.log(this,source,"已要求隱藏原通知");
+      }
+      break;
+     case WAIT: verify(s,source,id,preview,latest,retry,true);break;
+     case RETRY:
+      if(preview!=null && observed.get((int)id)==null && !previewActive(id) && sameOriginal(s))
+       submit(s,source,id,preview,latest,true);
+      break;
+     default: Diagnostics.log(this,source,"未確認或已移除，未隱藏原通知"+count);
+    }
+   }catch(RuntimeException e){Diagnostics.log(this,source,"確認異常 "+e.getClass().getSimpleName());}
+  },second?1200:350,TimeUnit.MILLISECONDS);
+ }
+ boolean save(StatusBarNotification incoming,String source,String key,String title,String body,long time,android.graphics.drawable.Icon senderIcon,android.graphics.drawable.Icon largeIcon,boolean earlier,Set<Long> used,boolean restore,String route,String sender,String message,Bundle entry,boolean single,String nativeId,int square){
+  Notification original=incoming.getNotification();
   PendingIntent target=original.contentIntent;
   String label="【"+source+"】"+title;
   History history=History.get(this);
@@ -224,14 +297,16 @@ public class Listener extends NotificationListenerService{
   if(!fresh){
    if(thumbnailAdded)getSharedPreferences("ui",0).edit().putLong("historyRevision",SystemClock.elapsedRealtimeNanos()).apply();
    if(!roomName.isEmpty())history.fillRoomName(id,roomName);
-   return !earlier && alreadyDelivered(id);
+   if(!restore && !earlier && shouldHide(incoming,source))
+    verify(incoming,source,id,null,true,true,false);
+   return false;
   }
   Avatar avatar=Avatar.read(this,senderIcon,"傳送者頭像");
   if(avatar==null)avatar=Avatar.read(this,largeIcon,"通知圖示");
   if(avatar!=null)avatar.store(this,id);
   getSharedPreferences("ui",0).edit().putLong("last",id).putLong("historyRevision",SystemClock.elapsedRealtimeNanos()).apply();
-  if(restore && !previewActive(id))return false;
-  if(!ready(this))return false;
+  if(restore && !previewActive(id)){Diagnostics.log(this,source,"補讀紀錄，未重新推播");return false;}
+  if(!ready(this)){Diagnostics.log(this,source,"通知權限或頻道關閉");return false;}
   PendingIntent detail=PendingIntent.getActivity(this,(int)id,Preview.intent(this,id),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   boolean previewFirst=getSharedPreferences("ui",0).getBoolean(TAP_PREVIEW,false);
   PendingIntent open=previewFirst || target==null ? detail : target;
@@ -263,6 +338,7 @@ public class Listener extends NotificationListenerService{
   if(!sub.isEmpty()&&!sub.equals(title))builder.setSubText(sub);
   if(avatar!=null)builder.setLargeIcon(avatar.bitmap);
   Notification preview=builder.build();
-  try{manager(this).notify((int)id,preview);if(history.item(id)==null){manager(this).cancel((int)id);return false;}delivered.put(id,true);getSharedPreferences("ui",0).edit().putLong("posted"+source,System.currentTimeMillis()).apply();return true;}catch(SecurityException ignored){return false;}
+  submit(incoming,source,id,preview,!earlier && !restore,false);
+  return true;
  }
 }
