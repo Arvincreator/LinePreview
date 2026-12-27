@@ -21,6 +21,7 @@ jobs:
           apk=LinePreview-1.7.21-test1.apk
           stable() { gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name; }
           test "$(stable)" = v1.7.20
+          echo "6afb614a45685a88bb4381065a9257fb1f436265df5a7522cb09feaca0086fa9  $apk" | sha256sum -c -
           sha256sum -c SHA256SUMS
           gh release create "$tag" "$apk" SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title "LINE 訊息預覽 1.7.21-test1｜通知穩定性測試" --notes-file ../TESTING.md
           test "$(gh release view "$tag" --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft|not)')" = true
