@@ -1,24 +1,35 @@
-name: Publish signed APK
+name: Verify and publish 1.7.21-test3 as pre-release
 on:
   push:
-    branches: [main]
-    paths: ['dist/*.apk']
-  workflow_dispatch:
+    branches: ['test/1.7.21-test3']
 permissions:
   contents: write
 jobs:
-  publish:
+  prerelease:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Publish verified release files
+        with:
+          persist-credentials: false
+      - name: Publish and check the test download and stable channel
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -eu
+          set -euo pipefail
+          tag=v1.7.21-test3
+          apk=LinePreview-1.7.21-test3.apk
+          stable() { gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name; }
+          test "$(stable)" = v1.7.20
+          echo "3617fbd1ba30ae9e2c9ef693eef21a4d701eccad153cc11a7fc5ff176a830cd6  $apk" | sha256sum -c -
           sha256sum -c SHA256SUMS
-          version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' ../AndroidManifest.xml)
-          apk="LinePreview-$version.apk"
-          test -s "$apk"
-          gh release create "v$version" "$apk" SHA256SUMS --target "$GITHUB_SHA" --title "LINE 訊息預覽 $version" --generate-notes
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" "$apk" SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title "LINE 訊息預覽 1.7.21-test3｜通知上限與異常恢復測試" --notes-file ../TESTING.md
+          fi
+          test "$(gh release view "$tag" --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft|not)')" = true
+          test "$(stable)" = v1.7.20
+          mkdir check
+          gh release download "$tag" -p "$apk" -D check
+          cmp "$apk" "check/$apk"
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$apk" -o check/public.apk
+          cmp "$apk" check/public.apk
