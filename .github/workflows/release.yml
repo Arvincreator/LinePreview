@@ -21,4 +21,10 @@ jobs:
           version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' ../AndroidManifest.xml)
           apk="LinePreview-$version.apk"
           test -s "$apk"
-          gh release create "v$version" "$apk" SHA256SUMS --target "$GITHUB_SHA" --title "LINE 訊息預覽 $version" --generate-notes
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          awk -v heading="### $version" '$0==heading {p=1; next} p && /^#/ {exit} p && NF {print}' ../README.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
+          gh release create "v$version" "$apk" SHA256SUMS --target "$GITHUB_SHA" --title "LINE 訊息預覽 $version" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "v$version"
+          curl --retry 4 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$apk" -o "$RUNNER_TEMP/download.apk"
+          cmp "$apk" "$RUNNER_TEMP/download.apk"
