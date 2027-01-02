@@ -2,9 +2,9 @@
 
 <!-- apk-download-count -->
 
-![APK 累計下載 1,748 次](stats/apk-download-badge.svg)
+![APK 累計下載 1,758 次](stats/apk-download-badge.svg)
 
-統計至 2027-01-02，每日更新 · [查看下載趨勢](#apk-下載趨勢)
+統計至 2027-01-03，每日更新 · [查看下載趨勢](#apk-下載趨勢)
 
 <!-- /apk-download-count -->
 
